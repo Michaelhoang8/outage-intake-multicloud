@@ -65,10 +65,11 @@ q = sqs.get_queue_url(QueueName="outage-reports")["QueueUrl"]
 dlq = sqs.get_queue_url(QueueName="outage-reports-dlq")["QueueUrl"]
 sqs.send_message(QueueUrl=q, MessageBody=json.dumps({"not": "a report"}))
 for _ in range(60):
-    msgs = sqs.receive_message(QueueUrl=dlq, MaxNumberOfMessages=10).get("Messages", [])
+    msgs = sqs.receive_message(QueueUrl=dlq, MaxNumberOfMessages=10,
+                               MessageSystemAttributeNames=["ApproximateReceiveCount"]).get("Messages", [])
     if msgs:
         assert json.loads(msgs[0]["Body"]) == {"not": "a report"}, msgs
-        print("poison message is in the DLQ after", msgs[0]["Attributes"].get("ApproximateReceiveCount", "?"), "receives")
+        print("poison message is in the DLQ after", msgs[0].get("Attributes", {}).get("ApproximateReceiveCount", "?"), "receives")
         break
     time.sleep(1)
 else:

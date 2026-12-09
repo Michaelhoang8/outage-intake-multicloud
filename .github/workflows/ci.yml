@@ -29,8 +29,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -41,7 +41,7 @@ jobs:
     name: Terraform (fmt, validate, tflint, apply/destroy AWS on an emulator)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: latest
@@ -57,7 +57,7 @@ jobs:
             (cd $d && tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --init && tflint --config "$GITHUB_WORKSPACE/.tflint.hcl")
             echo "::endgroup::"
           done
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: apply and destroy infra/aws against moto (local AWS API emulator)
@@ -66,7 +66,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: test
           TF_IN_AUTOMATION: "1"
         run: |
-          pip install "moto[server]==5.1.*"
+          pip install "moto[server]==5.2.*"  # 5.1 cannot decode the AWS provider's CBOR CloudWatch calls
           moto_server -H 127.0.0.1 -p 5000 > moto.log 2>&1 &
           for _ in $(seq 1 30); do curl -fs http://127.0.0.1:5000/moto-api/ >/dev/null && break; sleep 1; done
           cd infra/aws
@@ -81,7 +81,7 @@ jobs:
     name: Kubernetes schemas, alert rules, IaC security scan
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: render overlays (placeholders filled with dummy values)
         run: |
           mkdir -p /tmp/rendered
@@ -108,7 +108,7 @@ jobs:
     needs: [test]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: helm/kind-action@v1
         with:
           cluster_name: outage-e2e
