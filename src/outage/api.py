@@ -1,0 +1,137 @@
+"""HTTP API: accept outage reports, look them up, list open incidents."""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import Engine
+
+from . import db, metrics
+from .queues import QueueClient
+
+# Canadian postal code; Alberta FSAs start with T.
+POSTAL = re.compile(r"^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?\d[ABCEGHJ-NPRSTV-Z]\d$")
+MAX_CLOCK_SKEW = timedelta(minutes=5)
+MAX_REPORT_AGE = timedelta(days=2)
+
+
+class ReportIn(BaseModel):
+    account_id: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
+    postal_code: str = Field(min_length=6, max_length=7)
+    description: str = Field(min_length=3, max_length=1000)
+    reported_at: datetime
+
+    @field_validator("postal_code")
+    @classmethod
+    def alberta_postal(cls, v: str) -> str:
+        v = v.strip().upper()
+        m = POSTAL.match(v)
+        if not m:
+            raise ValueError("not a valid Canadian postal code")
+        if not v.startswith("T"):
+            raise ValueError("only Alberta (T) postal codes are served")
+        return v
+
+    @field_validator("reported_at")
+    @classmethod
+    def aware_and_plausible(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            raise ValueError("reported_at must include a timezone offset")
+        v = v.astimezone(timezone.utc)
+        now = datetime.now(timezone.utc)
+        if v > now + MAX_CLOCK_SKEW:
+            raise ValueError("reported_at is in the future")
+        if v < now - MAX_REPORT_AGE:
+            raise ValueError("reported_at is more than 2 days old")
+        return v
+
+    @property
+    def fsa(self) -> str:
+        return self.postal_code[:3]
+
+
+def create_app(engine: Engine, queue: QueueClient | None = None) -> FastAPI:
+    """`queue` is only used by /readyz; the API publishes through the outbox, never directly."""
+    app = FastAPI(title="Outage intake", version="1.0.0")
+
+    @app.middleware("http")
+    async def timing(request: Request, call_next):
+        start = time.perf_counter()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")
+        metrics.HTTP_LATENCY.labels(request.method, path, str(response.status_code)).observe(
+            time.perf_counter() - start
+        )
+        return response
+
+    @app.post("/reports", status_code=201)
+    def submit(
+        body: ReportIn,
+        response: Response,
+        idempotency_key: str = Header(min_length=8, max_length=100),
+    ):
+        try:
+            rid, created = db.create_report(
+                engine,
+                db.NewReport(
+                    idempotency_key=idempotency_key,
+                    account_id=body.account_id,
+                    fsa=body.fsa,
+                    description=body.description,
+                    reported_at=body.reported_at,
+                ),
+            )
+        except db.IdempotencyConflict as e:
+            metrics.REPORTS.labels("rejected").inc()
+            raise HTTPException(409, str(e)) from e
+        metrics.REPORTS.labels("accepted" if created else "duplicate").inc()
+        if not created:
+            response.status_code = 200
+        response.headers["Location"] = f"/reports/{rid}"
+        return {"id": str(rid), "created": created}
+
+    @app.get("/reports/{report_id}")
+    def get(report_id: uuid.UUID):
+        r = db.get_report(engine, report_id)
+        if r is None:
+            raise HTTPException(404, "report not found")
+        return r
+
+    @app.get("/incidents")
+    def incidents(status: str = Query("open", pattern="^(open|resolved)$"), limit: int = Query(100, ge=1, le=500)):
+        return db.list_incidents(engine, status, limit)
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readyz(response: Response):
+        checks = {}
+        try:
+            db.ping(engine)
+            checks["database"] = "ok"
+        except Exception as e:  # noqa: BLE001 - report any dependency failure
+            checks["database"] = f"error: {type(e).__name__}"
+        if queue is not None:
+            try:
+                queue.ping()
+                checks["queue"] = "ok"
+            except Exception as e:  # noqa: BLE001
+                checks["queue"] = f"error: {type(e).__name__}"
+        ok = all(v == "ok" for v in checks.values())
+        response.status_code = 200 if ok else 503
+        return {"status": "ok" if ok else "degraded", "checks": checks}
+
+    @app.get("/metrics")
+    def prom():
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    return app

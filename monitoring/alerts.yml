@@ -1,0 +1,49 @@
+# Prometheus alerting rules for the in-cluster metrics. Cloud-side alarms on the queues themselves
+# are defined in infra/aws/monitoring.tf (CloudWatch) and infra/azure/monitoring.tf (Azure Monitor).
+groups:
+  - name: outage-intake
+    rules:
+      - alert: OutageOutboxBacklogGrowing
+        expr: max(outage_outbox_oldest_age_seconds) > 120
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: Committed outage reports are not reaching the queue
+          description: The oldest unpublished outbox row is {{ $value | humanizeDuration }} old. The relay is down or cannot reach the queue.
+          runbook: docs/RUNBOOK.md#outbox
+      - alert: OutageRelayPublishFailures
+        expr: sum(rate(outage_outbox_publish_failures_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: The relay keeps failing to publish to the queue
+          runbook: docs/RUNBOOK.md#outbox
+      - alert: OutageWorkerErrors
+        expr: sum(rate(outage_worker_messages_total{result=~"error|invalid"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: The worker is failing or rejecting messages (they will dead-letter)
+          runbook: docs/RUNBOOK.md#dead-letter
+      - alert: OutageApiHighErrorRate
+        expr: |
+          sum(rate(outage_http_request_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(outage_http_request_seconds_count[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: More than 5% of API requests are failing
+          runbook: docs/RUNBOOK.md#api-errors
+      - alert: OutageApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(outage_http_request_seconds_bucket{route="/reports",method="POST"}[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: p95 latency for report submission is above 500 ms
+          runbook: docs/RUNBOOK.md#api-errors

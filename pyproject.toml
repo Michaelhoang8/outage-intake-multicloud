@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "outage-intake"
+version = "1.0.0"
+description = "Outage report intake service that runs on AWS (SQS) or Azure (Service Bus)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "sqlalchemy>=2.0",
+  "psycopg[binary]>=3.1",
+  "boto3>=1.34",
+  "azure-servicebus>=7.11",
+  "azure-identity>=1.15",
+  "prometheus-client>=0.20",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "moto[server]>=5.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+outage = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

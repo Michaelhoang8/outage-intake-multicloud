@@ -1,0 +1,122 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit and integration tests (PostgreSQL + moto SQS)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest -v
+
+  terraform:
+    name: Terraform (fmt, validate, tflint, apply/destroy AWS on an emulator)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: latest
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - run: terraform fmt -check -recursive -diff infra
+      - name: validate + tflint
+        run: |
+          for d in infra/aws infra/azure; do
+            echo "::group::$d"
+            terraform -chdir=$d init -backend=false -input=false
+            terraform -chdir=$d validate
+            (cd $d && tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --init && tflint --config "$GITHUB_WORKSPACE/.tflint.hcl")
+            echo "::endgroup::"
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: apply and destroy infra/aws against moto (local AWS API emulator)
+        env:
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+          TF_IN_AUTOMATION: "1"
+        run: |
+          pip install "moto[server]==5.1.*"
+          moto_server -H 127.0.0.1 -p 5000 > moto.log 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:5000/moto-api/ >/dev/null && break; sleep 1; done
+          cd infra/aws
+          vars=(-var emulator_endpoint=http://127.0.0.1:5000
+                -var eks_oidc_provider_arn=arn:aws:iam::123456789012:oidc-provider/oidc.eks.ca-central-1.amazonaws.com/id/CI
+                -var eks_oidc_issuer=oidc.eks.ca-central-1.amazonaws.com/id/CI)
+          terraform apply -auto-approve -input=false "${vars[@]}"
+          terraform output
+          terraform destroy -auto-approve -input=false "${vars[@]}"
+
+  manifests-and-security:
+    name: Kubernetes schemas, alert rules, IaC security scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: render overlays (placeholders filled with dummy values)
+        run: |
+          mkdir -p /tmp/rendered
+          kubectl kustomize deploy/k8s/overlays/local > /tmp/rendered/local.yaml
+          for c in aws azure; do
+            kubectl kustomize deploy/k8s/overlays/$c \
+              | sed 's/REPLACE_[A-Z_]*/placeholder/g' > /tmp/rendered/$c.yaml
+          done
+      - name: kubeconform (Kubernetes 1.31 schemas, strict)
+        run: |
+          docker run --rm -v /tmp/rendered:/rendered:ro ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary -kubernetes-version 1.31.0 /rendered/local.yaml /rendered/aws.yaml /rendered/azure.yaml
+      - name: promtool check rules
+        run: |
+          docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 \
+            check rules /m/alerts.yml
+      - name: trivy config scan (fails on HIGH/CRITICAL)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 config \
+            --severity HIGH,CRITICAL --exit-code 1 /src
+
+  e2e:
+    name: End-to-end on kind (Kubernetes)
+    needs: [test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: outage-e2e
+      - run: scripts/e2e-kind.sh
+        env:
+          CLUSTER: outage-e2e
+      - name: trivy image scan (report only)
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 outage-intake:e2e

@@ -1,0 +1,102 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from outage.api import create_app
+from outage.queues import MemoryQueue
+
+
+@pytest.fixture
+def client(engine):
+    return TestClient(create_app(engine, MemoryQueue()))
+
+
+def report(**over):
+    body = {
+        "account_id": "ACCT-1001",
+        "postal_code": "T2P 1J9",
+        "description": "Power out on the whole block",
+        "reported_at": (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat(),
+    }
+    body.update(over)
+    return body
+
+
+def test_submit_and_read_back(client):
+    r = client.post("/reports", json=report(), headers={"Idempotency-Key": "key-0001"})
+    assert r.status_code == 201
+    rid = r.json()["id"]
+    assert r.headers["Location"] == f"/reports/{rid}"
+    got = client.get(f"/reports/{rid}").json()
+    assert got["fsa"] == "T2P"
+    assert got["status"] == "pending_publish"
+    assert got["incident_id"] is None
+
+
+def test_same_key_same_body_is_idempotent(client):
+    body = report()
+    first = client.post("/reports", json=body, headers={"Idempotency-Key": "key-0002"})
+    again = client.post("/reports", json=body, headers={"Idempotency-Key": "key-0002"})
+    assert first.status_code == 201 and again.status_code == 200
+    assert again.json() == {"id": first.json()["id"], "created": False}
+
+
+def test_same_key_different_body_conflicts(client):
+    client.post("/reports", json=report(), headers={"Idempotency-Key": "key-0003"})
+    r = client.post("/reports", json=report(description="Different text"),
+                    headers={"Idempotency-Key": "key-0003"})
+    assert r.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"postal_code": "M5V 2T6"},  # Ontario
+        {"postal_code": "T2P1J"},  # malformed
+        {"postal_code": "TDP 1J9"},  # D is never used
+        {"reported_at": "2026-01-01T10:00:00"},  # no timezone
+        {"reported_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()},
+        {"reported_at": (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()},
+        {"account_id": "x"},
+        {"account_id": "ACCT 1001; DROP"},
+        {"description": ""},
+    ],
+)
+def test_validation(client, over):
+    r = client.post("/reports", json=report(**over), headers={"Idempotency-Key": "key-0004"})
+    assert r.status_code == 422
+
+
+def test_idempotency_key_required(client):
+    assert client.post("/reports", json=report()).status_code == 422
+
+
+def test_postal_code_normalised(client):
+    r = client.post("/reports", json=report(postal_code="t3a2e4"), headers={"Idempotency-Key": "key-0005"})
+    assert r.status_code == 201
+    assert client.get(f"/reports/{r.json()['id']}").json()["fsa"] == "T3A"
+
+
+def test_unknown_report_404(client):
+    assert client.get("/reports/00000000-0000-0000-0000-000000000000").status_code == 404
+
+
+def test_health_ready_metrics(client):
+    assert client.get("/healthz").json() == {"status": "ok"}
+    ready = client.get("/readyz")
+    assert ready.status_code == 200 and ready.json()["checks"] == {"database": "ok", "queue": "ok"}
+    client.post("/reports", json=report(), headers={"Idempotency-Key": "key-0006"})
+    text = client.get("/metrics").text
+    assert 'outage_reports_total{result="accepted"}' in text
+    assert 'outage_http_request_seconds_count{method="POST",route="/reports",status="201"}' in text
+
+
+def test_readyz_reports_queue_failure(engine):
+    class Down(MemoryQueue):
+        def ping(self):
+            raise ConnectionError("no route")
+
+    r = TestClient(create_app(engine, Down())).get("/readyz")
+    assert r.status_code == 503
+    assert r.json()["checks"]["queue"] == "error: ConnectionError"

@@ -1,0 +1,5 @@
+environment           = "dev"
+region                = "ca-central-1"
+eks_oidc_provider_arn = "arn:aws:iam::111122223333:oidc-provider/oidc.eks.ca-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
+eks_oidc_issuer       = "oidc.eks.ca-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
+alarm_email           = "oncall@example.com"

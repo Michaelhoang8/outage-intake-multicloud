@@ -1,0 +1,6 @@
+subscription_id     = "00000000-0000-0000-0000-000000000000"
+environment         = "dev"
+location            = "canadacentral"
+aks_oidc_issuer_url = "https://canadacentral.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/11111111-1111-1111-1111-111111111111/"
+alert_email         = "oncall@example.com"
+key_vault_allowed_ips = ["203.0.113.10/32"]

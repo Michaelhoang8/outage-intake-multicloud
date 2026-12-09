@@ -1,0 +1,43 @@
+# AKS overlay. Values marked REPLACE come from `terraform output` in infra/azure
+# (scripts/render-overlay.sh fills them in). Pods authenticate to Service Bus with
+# Microsoft Entra Workload ID: no connection strings or keys are used.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: outage
+resources:
+  - ../../base
+images:
+  - name: outage-intake
+    newName: REPLACE_ACR_LOGIN_SERVER/outage-intake
+    newTag: REPLACE_IMAGE_TAG
+configMapGenerator:
+  - name: outage-config
+    behavior: merge
+    literals:
+      - QUEUE_BACKEND=servicebus
+      - SERVICEBUS_NAMESPACE=REPLACE_SERVICEBUS_FQDN
+      - SERVICEBUS_QUEUE=outage-reports
+patches:
+  - target: {kind: ServiceAccount, name: outage-relay}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {azure.workload.identity/client-id: REPLACE_RELAY_CLIENT_ID}
+      - op: replace
+        path: /automountServiceAccountToken
+        value: true
+  - target: {kind: ServiceAccount, name: outage-worker}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {azure.workload.identity/client-id: REPLACE_WORKER_CLIENT_ID}
+      - op: replace
+        path: /automountServiceAccountToken
+        value: true
+  - target: {kind: Deployment, name: "outage-(relay|worker)"}
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/labels/azure.workload.identity~1use
+        value: "true"
+# The outage-secrets Secret (DATABASE_URL) is created by scripts/sync-secret-azure.sh
+# from Azure Key Vault; it is intentionally not generated here.

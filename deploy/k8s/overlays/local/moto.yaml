@@ -1,0 +1,99 @@
+# moto: an open-source AWS API emulator, built from moto.Dockerfile in this folder.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outage-moto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: outage-moto
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: outage-moto
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: moto
+          image: outage-moto:e2e
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: outage-moto
+spec:
+  selector:
+    app.kubernetes.io/name: outage-moto
+  ports:
+    - port: 5000
+---
+# Creates the queue and its dead-letter queue with the same redrive settings as infra/aws.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: outage-queue-setup
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: setup
+          image: outage-moto:e2e
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          command: ["python", "-c"]
+          args:
+            - |
+              import json, boto3
+              sqs = boto3.client("sqs", region_name="ca-central-1", endpoint_url="http://outage-moto:5000",
+                                 aws_access_key_id="local", aws_secret_access_key="local")
+              dlq = sqs.create_queue(QueueName="outage-reports-dlq")["QueueUrl"]
+              arn = sqs.get_queue_attributes(QueueUrl=dlq, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+              url = sqs.create_queue(QueueName="outage-reports", Attributes={
+                  "VisibilityTimeout": "60",
+                  "RedrivePolicy": json.dumps({"deadLetterTargetArn": arn, "maxReceiveCount": "5"})})["QueueUrl"]
+              print("queue", url, "dlq", dlq)
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {}

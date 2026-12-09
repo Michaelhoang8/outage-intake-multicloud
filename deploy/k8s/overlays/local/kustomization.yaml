@@ -1,0 +1,41 @@
+# Local / CI overlay: everything in one kind cluster, with moto standing in for Amazon SQS.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: outage-local
+resources:
+  - namespace.yaml
+  - ../../base
+  - postgres.yaml
+  - moto.yaml
+  - networkpolicy.yaml
+images:
+  - name: outage-intake
+    newName: outage-intake
+    newTag: e2e
+configMapGenerator:
+  - name: outage-config
+    behavior: merge
+    literals:
+      - QUEUE_BACKEND=sqs
+      - AWS_REGION=ca-central-1
+      - AWS_ENDPOINT_URL=http://outage-moto:5000
+      - SQS_QUEUE_URL=http://outage-moto:5000/123456789012/outage-reports
+      - POLL_WAIT_SECONDS=2
+secretGenerator:
+  # Local-only throwaway values. In AWS/Azure this Secret is synced from Secrets Manager / Key Vault.
+  - name: outage-secrets
+    literals:
+      - DATABASE_URL=postgresql://outage:local-only@outage-postgres:5432/outage
+      - AWS_ACCESS_KEY_ID=local
+      - AWS_SECRET_ACCESS_KEY=local
+  - name: outage-postgres
+    literals:
+      - POSTGRES_USER=outage
+      - POSTGRES_PASSWORD=local-only
+      - POSTGRES_DB=outage
+patches:
+  - target: {kind: Deployment, name: outage-api}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1

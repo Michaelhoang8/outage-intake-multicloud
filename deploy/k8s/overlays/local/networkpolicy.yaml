@@ -1,0 +1,15 @@
+# The base denies all ingress; the local dependencies must accept traffic from the app pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outage-allow-local-dependencies
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [outage-postgres, outage-moto]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}

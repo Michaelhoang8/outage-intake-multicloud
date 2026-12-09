@@ -1,0 +1,21 @@
+from prometheus_client import Counter, Gauge, Histogram
+
+REPORTS = Counter(
+    "outage_reports_total", "Outage report submissions by result", ["result"]
+)  # result: accepted | duplicate | rejected
+HTTP_LATENCY = Histogram(
+    "outage_http_request_seconds",
+    "HTTP request latency",
+    ["method", "route", "status"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+OUTBOX_PUBLISHED = Counter("outage_outbox_published_total", "Outbox rows published to the queue")
+OUTBOX_FAILURES = Counter("outage_outbox_publish_failures_total", "Failed outbox publish attempts")
+OUTBOX_BACKLOG = Gauge("outage_outbox_backlog", "Unpublished outbox rows")
+OUTBOX_OLDEST_AGE = Gauge(
+    "outage_outbox_oldest_age_seconds", "Age of the oldest unpublished outbox row"
+)
+WORKER_MESSAGES = Counter(
+    "outage_worker_messages_total", "Queue messages handled by the worker", ["result"]
+)  # result: grouped | duplicate | invalid | error
+INCIDENTS_OPENED = Counter("outage_incidents_opened_total", "Incidents opened by the worker")
