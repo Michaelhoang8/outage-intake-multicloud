@@ -22,11 +22,23 @@ What was actually checked, how, and what was not. CI re-runs the automated parts
 | Alert rules | Loaded by a Prometheus server, which rejects invalid PromQL at load time | Loaded |
 | Shell and workflow | `shellcheck` on every script, `actionlint` on the workflow | Clean |
 
-## Checked only in CI
+## Checked in CI (GitHub Actions)
 
-The development environment had no access to Docker Hub, so these run on GitHub Actions only:
-`docker build`, the kind end-to-end test (`scripts/e2e-kind.sh`), `kubeconform`, `promtool check rules`,
-and the trivy image scan (report only, so that a newly published CVE in the base image does not block merges).
+The development environment had no access to Docker Hub, so these first ran on GitHub Actions:
+
+| Check | Result on the first green run |
+|---|---|
+| `docker build` of the app image and the moto test image | Built |
+| `scripts/e2e-kind.sh` on a kind cluster: Postgres, moto SQS + DLQ, migrate Job, api, relay, 2 workers | Smoke test passed in-cluster; a poison message reached the DLQ after 6 receives (`maxReceiveCount` 5) |
+| AWS Terraform `apply` / `destroy` against moto with the latest AWS provider | 18 resources (no alarm e-mail subscription in CI) created and destroyed |
+| `kubeconform -strict` against Kubernetes 1.31 | 45 resources valid across the three overlays |
+| `promtool check rules` | 5 rules found, valid |
+| `trivy config` (HIGH/CRITICAL, blocking) | Pass |
+| `trivy image` (HIGH/CRITICAL, fixed issues only, report only) | 0 after adding Debian security updates to the image (was 7 HIGH in OpenSSL/zstd) |
+
+Two CI fixes were needed on the way: moto 5.1 cannot decode the current AWS provider's CBOR CloudWatch
+requests (pinned to 5.2, which was also used locally), and the e2e dead-letter check read a message
+attribute it had not requested.
 
 ## Known emulator differences (moto)
 
