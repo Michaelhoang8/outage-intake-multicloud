@@ -7,7 +7,7 @@ What was actually checked, how, and what was not. CI re-runs the automated parts
 
 | Area | How | Result |
 |---|---|---|
-| Application logic | `pytest`: 33 tests against a real PostgreSQL server (PostgreSQL 19 locally, 16 in CI) | All pass |
+| Application logic | `pytest`: 34 tests against a real PostgreSQL server (PostgreSQL 19 locally, 16 in CI) | All pass |
 | Idempotency and validation | API tests: replay returns the original id, key reuse with a different body is 409, non-Alberta / malformed postal codes, naive or implausible timestamps, bad account ids are 422 | Pass |
 | Concurrency | 4 threads grouping 12 reports for the same area at once: exactly one incident with 12 reports | Pass |
 | SQS path | Same pipeline through the real `boto3` SQS client against a moto server, including a poison message moving to the DLQ after `maxReceiveCount` | Pass |
@@ -19,6 +19,7 @@ What was actually checked, how, and what was not. CI re-runs the automated parts
 | Kubernetes manifests | All three overlays rendered with Kustomize and validated against Kubernetes 1.31 schemas in strict mode (21 local, 12 AWS, 12 Azure resources) | Pass |
 | Overlay rendering and secret sync scripts | Run with stub `terraform`/`aws`/`az`/`kubectl`: placeholders all filled; a password containing `@ / : #` is URL-encoded and round-trips through SQLAlchemy's URL parser | Pass |
 | Security scan | `trivy config` over Terraform, Kubernetes manifests and Dockerfiles at HIGH/CRITICAL | 0 findings (after adding a customer-managed KMS key for SNS, a deny-by-default Key Vault network ACL, and hardening the local test containers) |
+| Dashboard | The page and its `/reports` and `/stats` endpoints are tested (user text is only ever set with `textContent`); the README recording and screenshot were captured with headless Chrome from the full stack (API, relay, 2 workers, PostgreSQL, SQS on moto) running locally, fed by `scripts/demo_traffic.py` | Pass |
 | Alert rules | Loaded by a Prometheus server, which rejects invalid PromQL at load time | Loaded |
 | Shell and workflow | `shellcheck` on every script, `actionlint` on the workflow | Clean |
 

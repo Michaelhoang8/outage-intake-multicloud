@@ -134,6 +134,55 @@ def get_report(engine: Engine, report_id: uuid.UUID) -> dict[str, Any] | None:
     }
 
 
+def list_recent_reports(engine: Engine, limit: int = 20) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT r.id, r.fsa, r.description, r.reported_at, r.received_at, r.incident_id,
+                       o.published_at
+                FROM reports r LEFT JOIN outbox o ON o.report_id = r.id
+                ORDER BY r.received_at DESC, r.id
+                LIMIT :limit
+                """
+            ),
+            {"limit": limit},
+        ).all()
+    return [
+        {
+            "id": str(r.id),
+            "fsa": r.fsa.strip(),
+            "description": r.description,
+            "reported_at": r.reported_at.isoformat(),
+            "received_at": r.received_at.isoformat(),
+            "incident_id": str(r.incident_id) if r.incident_id else None,
+            "status": "grouped" if r.incident_id else ("queued" if r.published_at else "pending_publish"),
+        }
+        for r in rows
+    ]
+
+
+def stats(engine: Engine) -> dict[str, int]:
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT
+                  (SELECT count(*) FROM reports WHERE received_at > now() - interval '1 hour') AS last_hour,
+                  (SELECT count(*) FROM reports WHERE incident_id IS NULL) AS waiting,
+                  (SELECT count(*) FROM incidents WHERE status = 'open') AS open_incidents,
+                  (SELECT count(*) FROM reports) AS total
+                """
+            )
+        ).one()
+    return {
+        "reports_last_hour": row.last_hour,
+        "reports_waiting": row.waiting,
+        "open_incidents": row.open_incidents,
+        "reports_total": row.total,
+    }
+
+
 def list_incidents(engine: Engine, status: str = "open", limit: int = 100) -> list[dict[str, Any]]:
     with engine.connect() as conn:
         rows = conn.execute(

@@ -7,7 +7,10 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from importlib import resources
+
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import HTMLResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
@@ -96,6 +99,19 @@ def create_app(engine: Engine, queue: QueueClient | None = None) -> FastAPI:
             response.status_code = 200
         response.headers["Location"] = f"/reports/{rid}"
         return {"id": str(rid), "created": created}
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard():
+        """Read-only dispatcher view. It only calls the GET endpoints below."""
+        return resources.files("outage").joinpath("dashboard.html").read_text()
+
+    @app.get("/reports")
+    def recent(limit: int = Query(20, ge=1, le=100)):
+        return db.list_recent_reports(engine, limit)
+
+    @app.get("/stats")
+    def summary():
+        return db.stats(engine)
 
     @app.get("/reports/{report_id}")
     def get(report_id: uuid.UUID):

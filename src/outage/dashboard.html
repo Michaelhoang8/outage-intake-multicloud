@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outage Intake · Dispatcher view</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --ink: #17202a; --muted: #5f6b7a; --line: #e3e7ec;
+    --accent: #d9480f; --accent-soft: #fff1e8; --ok: #2b8a3e; --ok-soft: #e9f7ec; --wait: #8a6d00; --wait-soft: #fff8db;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; background: var(--card); border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .live { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(43,138,62,.5); animation: pulse 2s infinite; }
+  .dot.down { background: #c92a2a; animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(43,138,62,.45); } 70% { box-shadow: 0 0 0 8px rgba(43,138,62,0); } 100% { box-shadow: 0 0 0 0 rgba(43,138,62,0); } }
+  main { padding: 22px 28px 28px; max-width: 1240px; margin: 0 auto; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .kpi .n { font-size: 32px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; align-items: start; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  section h2 { margin: 0; padding: 14px 18px; font-size: 15px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  section h2 span { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .empty { padding: 28px 18px; color: var(--muted); text-align: center; }
+  .incident { display: grid; grid-template-columns: 72px 1fr auto; gap: 14px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .incident:last-child { border-bottom: 0; }
+  .area { background: var(--accent-soft); color: var(--accent); border-radius: 8px; text-align: center; padding: 8px 0; font-weight: 700; font-size: 18px; letter-spacing: .02em; }
+  .area small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: #b5530f; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 7px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s; }
+  .count { text-align: right; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .count small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .report { display: grid; grid-template-columns: 54px 46px 1fr auto; gap: 12px; align-items: center; padding: 11px 18px; border-bottom: 1px solid var(--line); }
+  .report:last-child { border-bottom: 0; }
+  .report.new { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: #fff4d6; } to { background: transparent; } }
+  .time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .fsa { font-weight: 650; }
+  .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; font-weight: 550; }
+  .pill.grouped { background: var(--ok-soft); color: var(--ok); }
+  .pill.waiting { background: var(--wait-soft); color: var(--wait); }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 16px; text-align: center; }
+  @media (max-width: 860px) { .grid, .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Outage Intake · Dispatcher view</h1>
+    <p>Power outage reports from customers, grouped automatically into outage areas</p>
+  </div>
+  <div class="live"><span class="dot" id="dot"></span><span id="status">Connecting…</span></div>
+</header>
+<main>
+  <div class="kpis">
+    <div class="kpi"><div class="n" id="k-hour">–</div><div class="l">Reports received in the last hour</div></div>
+    <div class="kpi"><div class="n" id="k-open">–</div><div class="l">Active outage areas</div></div>
+    <div class="kpi"><div class="n" id="k-wait">–</div><div class="l">Reports still being sorted</div></div>
+  </div>
+  <div class="grid">
+    <section>
+      <h2>Active outages <span>reports in the same area within 30 minutes are one outage</span></h2>
+      <div id="incidents"><div class="empty">No active outages</div></div>
+    </section>
+    <section>
+      <h2>Latest reports <span>newest first</span></h2>
+      <div id="reports"><div class="empty">No reports yet</div></div>
+    </section>
+  </div>
+  <footer>Read-only view of this service's API (<code>/stats</code>, <code>/incidents</code>, <code>/reports</code>). Times shown in Calgary time.</footer>
+</main>
+<script>
+"use strict";
+const TZ = "America/Edmonton";
+const fmt = (iso) => new Date(iso).toLocaleTimeString("en-CA", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
+const seen = new Set();
+let firstLoad = true;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;  // textContent only: report text is user input
+  return e;
+}
+
+function renderIncidents(list) {
+  const box = document.getElementById("incidents");
+  box.replaceChildren();
+  if (!list.length) { box.append(el("div", "empty", "No active outages")); return; }
+  const max = Math.max(...list.map(i => i.report_count));
+  [...list].sort((a, b) => b.report_count - a.report_count).forEach(i => {
+    const row = el("div", "incident");
+    const area = el("div", "area", i.fsa); area.prepend(el("small", null, "AREA"));
+    const mid = el("div");
+    mid.append(el("div", null, `Outage since ${fmt(i.opened_at)}`));
+    mid.append(el("div", "meta", `Latest report at ${fmt(i.last_report_at)}`));
+    const bar = el("div", "bar"); const fill = el("i"); fill.style.width = `${Math.max(8, 100 * i.report_count / max)}%`; bar.append(fill); mid.append(bar);
+    const count = el("div", "count", String(i.report_count)); count.append(el("small", null, i.report_count === 1 ? "report" : "reports"));
+    row.append(area, mid, count);
+    box.append(row);
+  });
+}
+
+function renderReports(list) {
+  const box = document.getElementById("reports");
+  box.replaceChildren();
+  if (!list.length) { box.append(el("div", "empty", "No reports yet")); return; }
+  list.forEach(r => {
+    const row = el("div", "report");
+    if (!firstLoad && !seen.has(r.id)) row.classList.add("new");
+    seen.add(r.id);
+    const grouped = r.status === "grouped";
+    row.append(el("span", "time", fmt(r.received_at)), el("span", "fsa", r.fsa), el("span", "desc", r.description),
+               el("span", "pill " + (grouped ? "grouped" : "waiting"), grouped ? "Added to outage" : "Sorting…"));
+    box.append(row);
+  });
+  firstLoad = false;
+}
+
+async function refresh() {
+  try {
+    const [s, inc, rep] = await Promise.all(["/stats", "/incidents", "/reports?limit=9"].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    document.getElementById("k-hour").textContent = s.reports_last_hour;
+    document.getElementById("k-open").textContent = s.open_incidents;
+    document.getElementById("k-wait").textContent = s.reports_waiting;
+    renderIncidents(inc);
+    renderReports(rep);
+    document.getElementById("dot").classList.remove("down");
+    document.getElementById("status").textContent = "Live · updates every 2 seconds";
+  } catch (e) {
+    document.getElementById("dot").classList.add("down");
+    document.getElementById("status").textContent = "Can't reach the service";
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

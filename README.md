@@ -1,6 +1,56 @@
-# Outage Intake: one service, deployable to AWS or Azure
+# Outage Intake
 
 [![ci](https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml)
+
+**When the power goes out, dozens of customers report it within minutes. This service collects those
+reports and automatically groups them into outages, so a dispatcher sees "one outage downtown, 7 reports"
+instead of 7 separate tickets.** It is built to run on either of the two biggest cloud platforms,
+Amazon Web Services (AWS) or Microsoft Azure.
+
+![Dispatcher dashboard updating live as outage reports arrive](docs/media/dashboard-demo.gif)
+
+<sub>The dispatcher dashboard while sample reports arrive: new outage areas appear, report counts grow,
+and each report goes from "Sorting…" to "Added to outage" within a second or two. Recorded from the real
+app running locally. [MP4 version](docs/media/dashboard-demo.mp4) · [still screenshot](docs/media/dashboard.png)</sub>
+
+## In plain English
+
+1. **A customer reports an outage** from an app or website. The service saves every report safely,
+   even if part of the system fails at that moment, and ignores accidental double-submits.
+2. **Reports are sorted automatically.** Reports from the same postal area (the first three characters
+   of a postal code, like `T2P` for downtown Calgary) within 30 minutes of each other become one outage.
+3. **Dispatchers see the big picture** on a live dashboard: which areas are out and how many customers are affected.
+4. **If something goes wrong, someone is alerted.** Alarms and a step-by-step [runbook](docs/RUNBOOK.md)
+   tell the on-call person what to check.
+5. **The whole cloud setup is written as code**, so it is rebuilt the same way every time instead of
+   being clicked together by hand.
+
+It is tested automatically on GitHub's servers and against cloud emulators; it is not running on a
+paid AWS or Azure account. Details in [what has and has not been verified](docs/VERIFICATION.md).
+
+## Skills this project demonstrates
+
+| | |
+|---|---|
+| **Cloud platforms** | AWS and Azure, each with its own message queue, security identities, secret storage and alarms |
+| **Infrastructure as code** | Terraform for both clouds, checked and test-deployed automatically |
+| **Containers and Kubernetes** | Docker image and Kubernetes setup, deployed to a temporary Kubernetes cluster on every change |
+| **CI/CD** | GitHub Actions runs tests, security scans and a full deployment test on every push |
+| **Security** | Each component gets only the access it needs; no passwords or access keys stored in code |
+| **Monitoring and on-call** | Metrics, alerts, a Grafana dashboard and a runbook for every alert |
+| **Software engineering** | Python API, PostgreSQL, 34 automated tests |
+
+## Proof it runs on Kubernetes
+
+Every push builds the containers, starts a Kubernetes cluster on GitHub's servers, deploys everything,
+sends test reports through it, and checks the results. Excerpt from a real run
+([all runs](https://github.com/Michaelhoang8/outage-intake-multicloud/actions)):
+
+<img src="docs/media/kubernetes-e2e-ci.png" alt="GitHub Actions log: Kubernetes deployment rolled out, smoke test and dead-letter test passed" width="720">
+
+---
+
+## For technical reviewers
 
 Customers report power outages through a REST API. Reports are stored in PostgreSQL, published to a
 message queue through a transactional outbox, and grouped by a worker into **incidents**: reports from
@@ -22,7 +72,7 @@ flowchart LR
   dlq -. alarm .-> oncall([On-call])
 ```
 
-## Why it is built this way
+### Why it is built this way
 
 | Concern | Decision |
 |---|---|
@@ -37,7 +87,7 @@ flowchart LR
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Built for a real job posting
+### Built for a real job posting
 
 This project targets **IBM's Associate Cloud Engineer (September 2026 – Calgary)** posting, job ID 124549:
 an entry-level role supporting delivery across AWS, Azure and Google Cloud.
@@ -56,7 +106,7 @@ an entry-level role supporting delivery across AWS, Azure and Google Cloud.
 | Incident management, operational runbooks | [docs/RUNBOOK.md](docs/RUNBOOK.md), linked from every alarm |
 | Troubleshooting | `/readyz` dependency checks, structured JSON logs, failure diagnostics dumped automatically when the e2e test fails |
 
-## Run it
+### Run it
 
 **Tests** (needs Python 3.11+ and a PostgreSQL server):
 
@@ -77,7 +127,11 @@ This builds the images, deploys PostgreSQL, an SQS emulator, the migration job, 
 two workers, submits reports, waits for them to be grouped, and checks that a poison message reaches the
 dead-letter queue.
 
-## Deploy to a cloud
+**The dashboard with sample traffic**: after `scripts/e2e-kind.sh`, run
+`kubectl -n outage-local port-forward svc/outage-api 8080:80`, open http://localhost:8080 and run
+`python scripts/demo_traffic.py http://localhost:8080`.
+
+### Deploy to a cloud
 
 Both clouds expect an existing Kubernetes cluster (EKS or AKS with workload identity enabled) and a
 PostgreSQL database; this repository provisions everything the service itself needs around them.
@@ -104,19 +158,22 @@ DB_HOST=<server>.postgres.database.azure.com scripts/sync-secret-azure.sh
 scripts/render-overlay.sh azure v1 && kubectl apply -k deploy/k8s/overlays/.rendered-azure
 ```
 
-## What has and has not been verified
+### What has and has not been verified
 
 The application, the SQS path, the AWS Terraform and the Kubernetes deployment are exercised by tests.
 **Nothing here has been deployed to a live AWS or Azure account**, and the Service Bus adapter has not run
 against a real namespace. [docs/VERIFICATION.md](docs/VERIFICATION.md) lists exactly what was checked and how.
 
-## API
+### API
 
 | Method | Path | |
 |---|---|---|
 | `POST` | `/reports` | Submit a report. Header `Idempotency-Key` (8-100 chars) required. 201 created, 200 replay, 409 key reused with a different body, 422 invalid |
 | `GET` | `/reports/{id}` | Report with status `pending_publish`, `queued` or `grouped` and its incident |
 | `GET` | `/incidents?status=open` | Incidents, newest activity first |
+| `GET` | `/reports?limit=20` | Most recent reports |
+| `GET` | `/stats` | Counts shown on the dashboard |
+| `GET` | `/` | Read-only dispatcher dashboard (static page that polls the endpoints above) |
 | `GET` | `/healthz`, `/readyz`, `/metrics` | Liveness, readiness (database check), Prometheus metrics |
 
 ```json
@@ -128,17 +185,17 @@ Idempotency-Key: 5f0c1f9e-app-retry-1
 
 Only Alberta postal codes (`T`) are accepted; `reported_at` must carry a timezone and be within the last two days.
 
-## Layout
+### Layout
 
 ```
-src/outage/          api, relay, worker, queue adapters (SQS, Service Bus), SQL schema
-tests/               33 tests against real PostgreSQL; SQS tests via moto
+src/outage/          api, relay, worker, queue adapters (SQS, Service Bus), SQL schema, dashboard page
+tests/               34 tests against real PostgreSQL; SQS tests via moto
 infra/aws/           Terraform: SQS + DLQ, IRSA roles, ECR, Secrets Manager, KMS, CloudWatch alarms, SNS
 infra/azure/         Terraform: Service Bus, managed identities + federation, ACR, Key Vault, Azure Monitor
 deploy/k8s/          Kustomize base + local (kind), aws (EKS) and azure (AKS) overlays
 monitoring/          Prometheus alert rules, Grafana dashboard
-scripts/             kind e2e test, smoke test, overlay rendering, secret sync
-docs/                architecture, runbook, verification record
+scripts/             kind e2e test, smoke test, demo traffic, overlay rendering, secret sync
+docs/                architecture, runbook, verification record, screenshots and recording
 ```
 
 ## License

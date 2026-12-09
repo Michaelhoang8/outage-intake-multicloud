@@ -100,3 +100,18 @@ def test_readyz_reports_queue_failure(engine):
     r = TestClient(create_app(engine, Down())).get("/readyz")
     assert r.status_code == 503
     assert r.json()["checks"]["queue"] == "error: ConnectionError"
+
+
+def test_dashboard_recent_reports_and_stats(client, engine):
+    page = client.get("/")
+    assert page.status_code == 200 and "Dispatcher view" in page.text
+    assert "textContent" in page.text and "innerHTML" not in page.text  # user text is never parsed as HTML
+    ids = [client.post("/reports", json=report(description=f"report {i}"),
+                       headers={"Idempotency-Key": f"key-list-{i}"}).json()["id"] for i in range(3)]
+    recent = client.get("/reports?limit=2").json()
+    assert len(recent) == 2 and {r["id"] for r in recent} <= set(ids)
+    assert all(r["status"] == "pending_publish" for r in recent)
+    assert client.get("/reports?limit=0").status_code == 422
+    assert client.get("/stats").json() == {
+        "reports_last_hour": 3, "reports_waiting": 3, "open_incidents": 0, "reports_total": 3,
+    }
