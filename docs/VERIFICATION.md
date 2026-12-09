@@ -19,7 +19,7 @@ What was actually checked, how, and what was not. CI re-runs the automated parts
 | Kubernetes manifests | All three overlays rendered with Kustomize and validated against Kubernetes 1.31 schemas in strict mode (21 local, 12 AWS, 12 Azure resources) | Pass |
 | Overlay rendering and secret sync scripts | Run with stub `terraform`/`aws`/`az`/`kubectl`: placeholders all filled; a password containing `@ / : #` is URL-encoded and round-trips through SQLAlchemy's URL parser | Pass |
 | Security scan | `trivy config` over Terraform, Kubernetes manifests and Dockerfiles at HIGH/CRITICAL | 0 findings (after adding a customer-managed KMS key for SNS, a deny-by-default Key Vault network ACL, and hardening the local test containers) |
-| Dashboard | The page and its `/reports` and `/stats` endpoints are tested (user text is only ever set with `textContent`); the README recording and screenshot were captured with headless Chrome from the full stack (API, relay, 2 workers, PostgreSQL, SQS on moto) running locally, fed by `scripts/demo_traffic.py` | Pass |
+| Dashboard | The page and its `/reports` and `/stats` endpoints are tested (user text is only ever set with `textContent`); the README recording (animated WebP and MP4) and screenshot were captured with headless Chrome from the full stack (API, relay, 2 workers, PostgreSQL, SQS on moto) running locally, fed by `scripts/demo_traffic.py` | Pass |
 | Alert rules | Loaded by a Prometheus server, which rejects invalid PromQL at load time | Loaded |
 | Shell and workflow | `shellcheck` on every script, `actionlint` on the workflow | Clean |
 

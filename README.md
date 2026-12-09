@@ -1,17 +1,30 @@
-# Outage Intake
+<p align="center">
+  <img src="docs/media/banner.png" alt="Gridwatch: customers report power outages, Gridwatch groups them into outages live" width="100%">
+</p>
 
-[![ci](https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml"><img src="https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/AWS-SQS%20%7C%20IAM%20%7C%20KMS-ff9900" alt="AWS">
+  <img src="https://img.shields.io/badge/Azure-Service%20Bus%20%7C%20Key%20Vault-0078d4" alt="Azure">
+  <img src="https://img.shields.io/badge/Terraform-IaC-7b42bc?logo=terraform&logoColor=white" alt="Terraform">
+  <img src="https://img.shields.io/badge/Kubernetes-kind%20e2e-326ce5?logo=kubernetes&logoColor=white" alt="Kubernetes">
+</p>
 
-**When the power goes out, dozens of customers report it within minutes. This service collects those
-reports and automatically groups them into outages, so a dispatcher sees "one outage downtown, 7 reports"
-instead of 7 separate tickets.** It is built to run on either of the two biggest cloud platforms,
-Amazon Web Services (AWS) or Microsoft Azure.
+**When the power goes out, dozens of customers report it within minutes. Gridwatch collects those
+reports and automatically groups them into outages, so a dispatcher sees "one major outage downtown,
+7 reports" instead of 7 separate tickets.** It is built to run on either of the two biggest cloud
+platforms, Amazon Web Services (AWS) or Microsoft Azure.
 
-![Dispatcher dashboard updating live as outage reports arrive](docs/media/dashboard-demo.gif)
+<p align="center">
+  <img src="docs/media/dashboard-demo.webp" alt="Gridwatch dispatcher dashboard: Calgary area tiles light up and pulse as outage reports arrive" width="100%">
+</p>
 
-<sub>The dispatcher dashboard while sample reports arrive: new outage areas appear, report counts grow,
-and each report goes from "Sorting…" to "Added to outage" within a second or two. Recorded from the real
-app running locally. [MP4 version](docs/media/dashboard-demo.mp4) · [still screenshot](docs/media/dashboard.png)</sub>
+<p align="center"><sub>
+The live dispatcher dashboard while sample reports arrive. Calgary area tiles light up amber, orange, then red
+as reports pile in; each report slides into the feed, shows "Sorting", and is added to an outage a moment later.
+Recorded from the real app running locally ·
+<a href="docs/media/dashboard-demo.mp4">MP4 version</a> · <a href="docs/media/dashboard.png">full-size screenshot</a>
+</sub></p>
 
 ## In plain English
 
@@ -19,7 +32,8 @@ app running locally. [MP4 version](docs/media/dashboard-demo.mp4) · [still scre
    even if part of the system fails at that moment, and ignores accidental double-submits.
 2. **Reports are sorted automatically.** Reports from the same postal area (the first three characters
    of a postal code, like `T2P` for downtown Calgary) within 30 minutes of each other become one outage.
-3. **Dispatchers see the big picture** on a live dashboard: which areas are out and how many customers are affected.
+3. **Dispatchers see the big picture** on a live dashboard: a map of Calgary areas that glows where the
+   power is out, how severe each outage is, and every report as it arrives.
 4. **If something goes wrong, someone is alerted.** Alarms and a step-by-step [runbook](docs/RUNBOOK.md)
    tell the on-call person what to check.
 5. **The whole cloud setup is written as code**, so it is rebuilt the same way every time instead of
@@ -39,6 +53,7 @@ paid AWS or Azure account. Details in [what has and has not been verified](docs/
 | **Security** | Each component gets only the access it needs; no passwords or access keys stored in code |
 | **Monitoring and on-call** | Metrics, alerts, a Grafana dashboard and a runbook for every alert |
 | **Software engineering** | Python API, PostgreSQL, 34 automated tests |
+| **Front end** | Animated live dashboard in plain HTML, CSS and JavaScript (no frameworks), with a schematic area map drawn in SVG |
 
 ## Proof it runs on Kubernetes
 
@@ -173,7 +188,7 @@ against a real namespace. [docs/VERIFICATION.md](docs/VERIFICATION.md) lists exa
 | `GET` | `/incidents?status=open` | Incidents, newest activity first |
 | `GET` | `/reports?limit=20` | Most recent reports |
 | `GET` | `/stats` | Counts shown on the dashboard |
-| `GET` | `/` | Read-only dispatcher dashboard (static page that polls the endpoints above) |
+| `GET` | `/` | Gridwatch dispatcher dashboard (static page that polls the endpoints above every 1.5 s) |
 | `GET` | `/healthz`, `/readyz`, `/metrics` | Liveness, readiness (database check), Prometheus metrics |
 
 ```json

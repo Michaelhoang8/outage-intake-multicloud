@@ -3,145 +3,335 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Outage Intake · Dispatcher view</title>
+<title>Gridwatch · Outage Intake</title>
 <style>
   :root {
-    --bg: #f4f6f8; --card: #ffffff; --ink: #17202a; --muted: #5f6b7a; --line: #e3e7ec;
-    --accent: #d9480f; --accent-soft: #fff1e8; --ok: #2b8a3e; --ok-soft: #e9f7ec; --wait: #8a6d00; --wait-soft: #fff8db;
+    --bg0: #05070d; --bg1: #0a0f1c; --panel: rgba(18, 26, 44, .62); --edge: rgba(120, 160, 255, .14);
+    --ink: #e8eefc; --muted: #8592ad; --dim: #4b5670;
+    --amber: #ffb547; --orange: #ff7a2f; --red: #ff3d5a; --cyan: #3ee6ff; --violet: #8b7bff; --green: #38f2a0;
+    --glow-o: 0 0 24px rgba(255, 122, 47, .55);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; background: var(--card); border-bottom: 1px solid var(--line); }
-  h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
-  header p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
-  .live { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(43,138,62,.5); animation: pulse 2s infinite; }
-  .dot.down { background: #c92a2a; animation: none; }
-  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(43,138,62,.45); } 70% { box-shadow: 0 0 0 8px rgba(43,138,62,0); } 100% { box-shadow: 0 0 0 0 rgba(43,138,62,0); } }
-  main { padding: 22px 28px 28px; max-width: 1240px; margin: 0 auto; }
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
-  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .kpi .n { font-size: 32px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .kpi .l { color: var(--muted); font-size: 13px; }
-  .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; align-items: start; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  section h2 { margin: 0; padding: 14px 18px; font-size: 15px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
-  section h2 span { color: var(--muted); font-weight: 400; font-size: 13px; }
-  .empty { padding: 28px 18px; color: var(--muted); text-align: center; }
-  .incident { display: grid; grid-template-columns: 72px 1fr auto; gap: 14px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
-  .incident:last-child { border-bottom: 0; }
-  .area { background: var(--accent-soft); color: var(--accent); border-radius: 8px; text-align: center; padding: 8px 0; font-weight: 700; font-size: 18px; letter-spacing: .02em; }
-  .area small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: #b5530f; }
-  .meta { color: var(--muted); font-size: 13px; }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 7px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s; }
-  .count { text-align: right; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .count small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-  .report { display: grid; grid-template-columns: 54px 46px 1fr auto; gap: 12px; align-items: center; padding: 11px 18px; border-bottom: 1px solid var(--line); }
-  .report:last-child { border-bottom: 0; }
-  .report.new { animation: flash 1.6s ease-out; }
-  @keyframes flash { from { background: #fff4d6; } to { background: transparent; } }
-  .time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
-  .fsa { font-weight: 650; }
-  .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; font-weight: 550; }
-  .pill.grouped { background: var(--ok-soft); color: var(--ok); }
-  .pill.waiting { background: var(--wait-soft); color: var(--wait); }
-  footer { color: var(--muted); font-size: 12.5px; margin-top: 16px; text-align: center; }
-  @media (max-width: 860px) { .grid, .kpis { grid-template-columns: 1fr; } }
+  html, body { height: 100%; }
+  body {
+    margin: 0; color: var(--ink); background: var(--bg0); overflow-x: hidden;
+    font: 14px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  /* animated backdrop: aurora blobs + drifting grid */
+  .backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+    background: radial-gradient(1200px 700px at 15% -10%, #12204a 0%, transparent 60%),
+                radial-gradient(900px 600px at 110% 10%, #2a0f3a 0%, transparent 55%),
+                linear-gradient(180deg, var(--bg1), var(--bg0)); }
+  .backdrop::before { content: ""; position: absolute; inset: -50%;
+    background-image: linear-gradient(rgba(90,130,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(90,130,255,.07) 1px, transparent 1px);
+    background-size: 44px 44px; transform: perspective(600px) rotateX(58deg) translateY(-10%);
+    animation: drift 18s linear infinite; mask-image: radial-gradient(ellipse at 50% 30%, #000 20%, transparent 70%); }
+  .blob { position: absolute; width: 520px; height: 520px; border-radius: 50%; filter: blur(90px); opacity: .28; animation: float 22s ease-in-out infinite; }
+  .blob.a { background: #ff6a2f; left: 55%; top: 55%; }
+  .blob.b { background: #3a5bff; left: -8%; top: 30%; animation-delay: -8s; }
+  .blob.c { background: #b03cff; left: 70%; top: -12%; animation-delay: -14s; opacity: .2; }
+  @keyframes drift { to { background-position: 0 44px, 44px 0; } }
+  @keyframes float { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(60px,-40px) scale(1.1); } 66% { transform: translate(-50px,30px) scale(.95); } }
+
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 30px 6px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .logo { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #ff9a3c, #ff3d5a); box-shadow: 0 6px 30px rgba(255,90,60,.45), inset 0 1px 0 rgba(255,255,255,.35); }
+  .logo svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+  h1 { margin: 0; font-size: 21px; letter-spacing: -.02em; font-weight: 700; }
+  h1 span { background: linear-gradient(90deg, #ffd29a, #ff7a2f 60%, #ff3d5a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .status { display: flex; gap: 18px; align-items: center; color: var(--muted); font-size: 12.5px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px;
+    background: rgba(56, 242, 160, .08); border: 1px solid rgba(56, 242, 160, .25); color: #a9f5d1; }
+  .chip.down { background: rgba(255,61,90,.1); border-color: rgba(255,61,90,.35); color: #ffb3bf; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); animation: blink 1.6s ease-in-out infinite; }
+  .chip.down .dot { background: var(--red); box-shadow: 0 0 10px var(--red); animation: none; }
+  @keyframes blink { 50% { opacity: .35; } }
+  .clock { font-variant-numeric: tabular-nums; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; color: #c8d3ee; font-size: 13px; }
+
+  main { padding: 14px 30px 26px; display: grid; gap: 18px; grid-template-columns: 1.25fr 1fr; grid-template-areas: "kpis kpis" "map side" "foot foot"; max-width: 1480px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 18px; backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 10px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05); position: relative; overflow: hidden; }
+  .panel::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(135deg, rgba(255,255,255,.06), transparent 30%); }
+  .ph { display: flex; align-items: baseline; justify-content: space-between; padding: 15px 18px 6px; }
+  .ph h2 { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #aeb9d6; font-weight: 650; }
+  .ph small { color: var(--dim); font-size: 12px; }
+
+  .kpis { grid-area: kpis; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .kpi { padding: 16px 18px 14px; }
+  .kpi .l { color: var(--muted); font-size: 12.5px; }
+  .kpi .n { font-size: 38px; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .kpi .n.hot { background: linear-gradient(90deg, #ffd29a, #ff7a2f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .kpi .spark { position: absolute; right: 12px; bottom: 10px; width: 46%; height: 46px; opacity: .95; }
+  .kpi .accent { position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 3px; }
+
+  .map { grid-area: map; min-height: 520px; display: flex; flex-direction: column; }
+  .map svg { flex: 1; width: 100%; }
+  .hex { transition: fill .6s ease, stroke .6s ease; }
+  .hexlabel { font: 600 10.5px "JetBrains Mono", Consolas, monospace; fill: #6f7c9b; pointer-events: none; transition: fill .4s; }
+  .hexlabel.on { fill: #fff; }
+  .ring { fill: none; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ripple 2.2s ease-out infinite; }
+  .ring.r2 { animation-delay: 1.1s; }
+  @keyframes ripple { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
+  .legend { display: flex; gap: 16px; padding: 0 18px 14px; color: var(--muted); font-size: 12px; align-items: center; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .side { grid-area: side; display: grid; gap: 18px; grid-template-rows: auto 1fr; }
+  .incidents { padding-bottom: 8px; }
+  .inc { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; align-items: center; padding: 10px 18px; }
+  .inc.fresh { animation: rise .6s ease both; }
+  .inc.fresh .badge { animation: flare 1.4s ease-out; }
+  @keyframes flare { from { box-shadow: 0 0 0 0 rgba(255,122,47,.9), var(--glow-o); } to { box-shadow: 0 0 0 14px rgba(255,122,47,0), var(--glow-o); } }
+  .badge { height: 46px; border-radius: 12px; display: grid; place-items: center; font: 750 16px "JetBrains Mono", Consolas, monospace; letter-spacing: .03em;
+    color: #fff; background: linear-gradient(135deg, rgba(255,154,60,.3), rgba(255,61,90,.3)); border: 1px solid rgba(255,122,47,.5); box-shadow: var(--glow-o); }
+  .sev { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .sev.minor { color: var(--amber); } .sev.moderate { color: var(--orange); } .sev.major { color: var(--red); text-shadow: 0 0 12px rgba(255,61,90,.6); }
+  .incmeta { color: var(--muted); font-size: 12.5px; }
+  .meter { height: 5px; border-radius: 5px; background: rgba(255,255,255,.06); margin-top: 7px; overflow: hidden; }
+  .meter b { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #ffb547, #ff7a2f, #ff3d5a); box-shadow: 0 0 12px rgba(255,122,47,.7); transition: width .8s cubic-bezier(.2,.8,.2,1); }
+  .incn { text-align: right; font: 750 26px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .incn small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 3px; }
+
+  .feed { display: flex; flex-direction: column; min-height: 0; }
+  .feed .list { padding: 2px 10px 10px; overflow: hidden; }
+  .rep { display: grid; grid-template-columns: 44px 44px 1fr auto; gap: 10px; align-items: center; padding: 8px 8px; border-radius: 10px; }
+  .rep + .rep { border-top: 1px solid rgba(255,255,255,.04); }
+  .rep.new { animation: slidein .7s cubic-bezier(.2,.8,.2,1) both, glow 2.2s ease-out; }
+  @keyframes slidein { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes glow { from { background: rgba(255,122,47,.18); } to { background: transparent; } }
+  @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .t { color: var(--dim); font: 12px "JetBrains Mono", Consolas, monospace; }
+  .f { font: 700 12.5px "JetBrains Mono", Consolas, monospace; color: #ffcf9a; }
+  .d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d5ddf0; }
+  .pill { font-size: 11px; font-weight: 650; padding: 4px 9px; border-radius: 999px; white-space: nowrap; transition: all .4s; }
+  .pill.wait { color: #ffd88a; background: rgba(255,181,71,.12); border: 1px solid rgba(255,181,71,.35); }
+  .pill.wait::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; border: 2px solid #ffd88a; border-right-color: transparent; vertical-align: -1px; animation: spin .7s linear infinite; }
+  .pill.ok { color: #9ff7cf; background: rgba(56,242,160,.1); border: 1px solid rgba(56,242,160,.3); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty { padding: 26px 18px; color: var(--dim); text-align: center; }
+  footer { grid-area: foot; color: var(--dim); font-size: 12px; text-align: center; }
+  footer code { color: #8f9bb8; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; grid-template-areas: "kpis" "map" "side" "foot"; } .kpis { grid-template-columns: repeat(2, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<div class="backdrop"><div class="blob a"></div><div class="blob b"></div><div class="blob c"></div></div>
 <header>
-  <div>
-    <h1>Outage Intake · Dispatcher view</h1>
-    <p>Power outage reports from customers, grouped automatically into outage areas</p>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><path d="M13.2 2 4 13.6h6.3L9 22l9.6-12.2h-6.4L13.2 2z"/></svg></div>
+    <div>
+      <h1>Grid<span>watch</span></h1>
+      <div class="sub">Live power-outage reports for Calgary, grouped automatically into outages · Dispatcher view</div>
+    </div>
   </div>
-  <div class="live"><span class="dot" id="dot"></span><span id="status">Connecting…</span></div>
+  <div class="status">
+    <span class="clock" id="clock">--:--:--</span>
+    <span class="chip" id="chip"><span class="dot"></span><span id="status">Connecting…</span></span>
+  </div>
 </header>
+
 <main>
   <div class="kpis">
-    <div class="kpi"><div class="n" id="k-hour">–</div><div class="l">Reports received in the last hour</div></div>
-    <div class="kpi"><div class="n" id="k-open">–</div><div class="l">Active outage areas</div></div>
-    <div class="kpi"><div class="n" id="k-wait">–</div><div class="l">Reports still being sorted</div></div>
+    <div class="panel kpi"><span class="accent" style="background:linear-gradient(#ffb547,#ff3d5a)"></span><div class="l">Active outages</div><div class="n hot" id="k-open">0</div></div>
+    <div class="panel kpi"><span class="accent" style="background:linear-gradient(#3ee6ff,#8b7bff)"></span><div class="l">Reports, last hour</div><div class="n" id="k-hour">0</div><svg class="spark" id="spark" viewBox="0 0 100 40" preserveAspectRatio="none"></svg></div>
+    <div class="panel kpi"><span class="accent" style="background:linear-gradient(#ffd88a,#ffb547)"></span><div class="l">Being sorted right now</div><div class="n" id="k-wait">0</div></div>
+    <div class="panel kpi"><span class="accent" style="background:linear-gradient(#38f2a0,#3ee6ff)"></span><div class="l">Areas affected</div><div class="n" id="k-areas">0</div></div>
   </div>
-  <div class="grid">
-    <section>
-      <h2>Active outages <span>reports in the same area within 30 minutes are one outage</span></h2>
-      <div id="incidents"><div class="empty">No active outages</div></div>
+
+  <section class="panel map">
+    <div class="ph"><h2>Calgary area map</h2><small>schematic · one tile per postal area (first 3 characters)</small></div>
+    <svg id="hexmap" viewBox="0 0 560 420" role="img" aria-label="Calgary postal areas; areas with active outages glow"></svg>
+    <div class="legend"><span><i style="background:#1a2340;border:1px solid #2b3860"></i>No reports</span><span><i style="background:#ffb547"></i>Minor</span><span><i style="background:#ff7a2f"></i>Moderate</span><span><i style="background:#ff3d5a"></i>Major</span></div>
+  </section>
+
+  <div class="side">
+    <section class="panel incidents">
+      <div class="ph"><h2>Active outages</h2><small>same area within 30 min = one outage</small></div>
+      <div id="incidents"><div class="empty">All clear</div></div>
     </section>
-    <section>
-      <h2>Latest reports <span>newest first</span></h2>
-      <div id="reports"><div class="empty">No reports yet</div></div>
+    <section class="panel feed">
+      <div class="ph"><h2>Incoming reports</h2><small>live</small></div>
+      <div class="list" id="reports"><div class="empty">Waiting for reports…</div></div>
     </section>
   </div>
-  <footer>Read-only view of this service's API (<code>/stats</code>, <code>/incidents</code>, <code>/reports</code>). Times shown in Calgary time.</footer>
+  <footer>Read-only view of this service's API (<code>/stats</code> · <code>/incidents</code> · <code>/reports</code>) · Calgary time</footer>
 </main>
+
 <script>
 "use strict";
 const TZ = "America/Edmonton";
-const fmt = (iso) => new Date(iso).toLocaleTimeString("en-CA", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
-const seen = new Set();
-let firstLoad = true;
+const NS = "http://www.w3.org/2000/svg";
+const fmt = iso => new Date(iso).toLocaleTimeString("en-CA", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;  // textContent only: report text is user input
+  if (text !== undefined) e.textContent = text; // textContent only: report text is user input
   return e;
 }
+function svg(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  return e;
+}
+const severity = n => n >= 6 ? "major" : n >= 3 ? "moderate" : "minor";
+const sevColor = { minor: "#ffb547", moderate: "#ff7a2f", major: "#ff3d5a" };
 
-function renderIncidents(list) {
-  const box = document.getElementById("incidents");
-  box.replaceChildren();
-  if (!list.length) { box.append(el("div", "empty", "No active outages")); return; }
-  const max = Math.max(...list.map(i => i.report_count));
-  [...list].sort((a, b) => b.report_count - a.report_count).forEach(i => {
-    const row = el("div", "incident");
-    const area = el("div", "area", i.fsa); area.prepend(el("small", null, "AREA"));
-    const mid = el("div");
-    mid.append(el("div", null, `Outage since ${fmt(i.opened_at)}`));
-    mid.append(el("div", "meta", `Latest report at ${fmt(i.last_report_at)}`));
-    const bar = el("div", "bar"); const fill = el("i"); fill.style.width = `${Math.max(8, 100 * i.report_count / max)}%`; bar.append(fill); mid.append(bar);
-    const count = el("div", "count", String(i.report_count)); count.append(el("small", null, i.report_count === 1 ? "report" : "reports"));
-    row.append(area, mid, count);
-    box.append(row);
-  });
+// ---- animated counters
+const shown = {};
+function countTo(id, target) {
+  const node = document.getElementById(id), from = shown[id] ?? 0, t0 = performance.now(), dur = 700;
+  shown[id] = target;
+  if (from === target) { node.textContent = target; return; }
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    node.textContent = Math.round(from + (target - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
-function renderReports(list) {
-  const box = document.getElementById("reports");
+// ---- schematic hex map: approximate relative positions of Calgary forward sortation areas
+const AREAS = {
+  T3R:[1,0], T3P:[3,0], T3K:[4,0], T3N:[6,0], T3J:[7,0],
+  T3L:[0,1], T3G:[1,1], T3A:[2,1], T2K:[4,1], T1Y:[7,1],
+  T3B:[1,2], T2L:[2,2], T2M:[3,2], T2E:[5,2], T2A:[6,2],
+  T3H:[0,3], T3C:[1,3], T2N:[2,3], T2P:[3,3], T2G:[4,3], T2B:[6,3],
+  T3E:[1,4], T2T:[2,4], T2R:[3,4], T2S:[4,4], T2C:[5,4],
+  T2W:[1,5], T2V:[2,5], T2H:[3,5], T2J:[4,5], T2Z:[5,5],
+  T2Y:[1,6], T2X:[2,6], T3M:[4,6],
+};
+const R = 34, W = Math.sqrt(3) * R;
+const hexNodes = {};
+function hexPoints(cx, cy, r) {
+  return Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 180 * (60 * i - 30); return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`; }).join(" ");
+}
+(function buildMap() {
+  const map = document.getElementById("hexmap");
+  const defs = svg("defs");
+  const grad = svg("radialGradient", { id: "hot", cx: "50%", cy: "45%", r: "60%" });
+  grad.append(svg("stop", { offset: "0%", "stop-color": "#ffd29a" }), svg("stop", { offset: "55%", "stop-color": "#ff7a2f" }), svg("stop", { offset: "100%", "stop-color": "#ff3d5a" }));
+  const blur = svg("filter", { id: "bloom", x: "-50%", y: "-50%", width: "200%", height: "200%" });
+  blur.append(svg("feGaussianBlur", { stdDeviation: "6", result: "b" }));
+  const merge = svg("feMerge"); merge.append(svg("feMergeNode", { in: "b" }), svg("feMergeNode", { in: "SourceGraphic" })); blur.append(merge);
+  defs.append(grad, blur); map.append(defs);
+  const layer = svg("g", { transform: "translate(52, 44)" });
+  for (const [fsa, [c, r]] of Object.entries(AREAS)) {
+    const cx = W * (c + 0.5 * (r & 1)), cy = R * 1.5 * r;
+    const g = svg("g");
+    const hex = svg("polygon", { points: hexPoints(cx, cy, R - 2.5), class: "hex", fill: "#121a31", stroke: "#26335a", "stroke-width": "1.2" });
+    const label = svg("text", { x: cx, y: cy + 4, "text-anchor": "middle", class: "hexlabel" }); label.textContent = fsa;
+    const rings = svg("g");
+    const title = svg("title"); title.textContent = fsa;
+    g.append(title, rings, hex, label);
+    layer.append(g);
+    hexNodes[fsa] = { hex, label, rings, cx, cy, title, lit: null };
+  }
+  map.append(layer);
+})();
+
+function paintMap(incidents) {
+  const byArea = {};
+  for (const i of incidents) byArea[i.fsa] = (byArea[i.fsa] || 0) + i.report_count;
+  for (const [fsa, n] of Object.entries(hexNodes)) {
+    const count = byArea[fsa] || 0, sev = count ? severity(count) : null;
+    n.title.textContent = count ? `${fsa}: ${count} report${count > 1 ? "s" : ""} (${sev})` : `${fsa}: no reports`;
+    if (n.lit === sev) continue;
+    n.lit = sev;
+    n.rings.replaceChildren();
+    if (sev) {
+      n.hex.setAttribute("fill", sev === "major" ? "url(#hot)" : sevColor[sev]);
+      n.hex.setAttribute("stroke", "#ffe0b8");
+      n.hex.setAttribute("filter", "url(#bloom)");
+      n.label.classList.add("on");
+      for (const cls of ["ring", "ring r2"]) n.rings.append(svg("circle", { cx: n.cx, cy: n.cy, r: R * 0.55, class: cls, stroke: sevColor[sev] }));
+    } else {
+      n.hex.setAttribute("fill", "#121a31"); n.hex.setAttribute("stroke", "#26335a"); n.hex.removeAttribute("filter");
+      n.label.classList.remove("on");
+    }
+  }
+}
+
+// ---- sparkline: reports per minute over the last 15 minutes, from /reports
+function paintSpark(reports) {
+  const now = Date.now(), bins = new Array(15).fill(0);
+  for (const r of reports) {
+    const ago = Math.floor((now - new Date(r.received_at).getTime()) / 60000);
+    if (ago >= 0 && ago < 15) bins[14 - ago]++;
+  }
+  const max = Math.max(1, ...bins), pts = bins.map((v, i) => [i * (100 / 14), 38 - (v / max) * 34]);
+  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const s = document.getElementById("spark");
+  s.replaceChildren();
+  const g = svg("linearGradient", { id: "sg", x1: 0, y1: 0, x2: 0, y2: 1 });
+  g.append(svg("stop", { offset: "0%", "stop-color": "#3ee6ff", "stop-opacity": ".45" }), svg("stop", { offset: "100%", "stop-color": "#3ee6ff", "stop-opacity": "0" }));
+  const defs = svg("defs"); defs.append(g);
+  s.append(defs, svg("path", { d: `${line} L100,40 L0,40 Z`, fill: "url(#sg)" }),
+           svg("path", { d: line, fill: "none", stroke: "#3ee6ff", "stroke-width": "1.6", "vector-effect": "non-scaling-stroke" }));
+}
+
+const seenInc = new Set();
+let firstInc = true;
+function paintIncidents(list) {
+  const box = document.getElementById("incidents");
   box.replaceChildren();
-  if (!list.length) { box.append(el("div", "empty", "No reports yet")); return; }
-  list.forEach(r => {
-    const row = el("div", "report");
-    if (!firstLoad && !seen.has(r.id)) row.classList.add("new");
-    seen.add(r.id);
-    const grouped = r.status === "grouped";
-    row.append(el("span", "time", fmt(r.received_at)), el("span", "fsa", r.fsa), el("span", "desc", r.description),
-               el("span", "pill " + (grouped ? "grouped" : "waiting"), grouped ? "Added to outage" : "Sorting…"));
+  if (!list.length) { box.append(el("div", "empty", "All clear")); return; }
+  const max = Math.max(...list.map(i => i.report_count));
+  [...list].sort((a, b) => b.report_count - a.report_count).slice(0, 5).forEach(i => {
+    const sev = severity(i.report_count);
+    const row = el("div", "inc");
+    if (!firstInc && !seenInc.has(i.id)) row.classList.add("fresh");
+    seenInc.add(i.id);
+    const mid = el("div");
+    const top = el("div"); top.append(el("span", `sev ${sev}`, sev), el("span", "incmeta", `  ·  since ${fmt(i.opened_at)}  ·  last ${fmt(i.last_report_at)}`));
+    const meter = el("div", "meter"), fill = el("b"); fill.style.width = `${Math.max(8, 100 * i.report_count / max)}%`; meter.append(fill);
+    mid.append(top, meter);
+    const n = el("div", "incn", String(i.report_count)); n.append(el("small", null, i.report_count === 1 ? "report" : "reports"));
+    row.append(el("div", "badge", i.fsa), mid, n);
     box.append(row);
   });
-  firstLoad = false;
+  firstInc = false;
+}
+
+const seen = new Set();
+let first = true;
+function paintFeed(list) {
+  const box = document.getElementById("reports");
+  box.replaceChildren();
+  if (!list.length) { box.append(el("div", "empty", "Waiting for reports…")); return; }
+  list.slice(0, 8).forEach(r => {
+    const row = el("div", "rep");
+    if (!first && !seen.has(r.id)) row.classList.add("new");
+    seen.add(r.id);
+    const ok = r.status === "grouped";
+    row.append(el("span", "t", fmt(r.received_at)), el("span", "f", r.fsa), el("span", "d", r.description),
+               el("span", "pill " + (ok ? "ok" : "wait"), ok ? "Added to outage" : "Sorting"));
+    box.append(row);
+  });
+  first = false;
 }
 
 async function refresh() {
   try {
-    const [s, inc, rep] = await Promise.all(["/stats", "/incidents", "/reports?limit=9"].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
-    document.getElementById("k-hour").textContent = s.reports_last_hour;
-    document.getElementById("k-open").textContent = s.open_incidents;
-    document.getElementById("k-wait").textContent = s.reports_waiting;
-    renderIncidents(inc);
-    renderReports(rep);
-    document.getElementById("dot").classList.remove("down");
-    document.getElementById("status").textContent = "Live · updates every 2 seconds";
+    const [s, inc, rep] = await Promise.all(["/stats", "/incidents", "/reports?limit=100"].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    countTo("k-open", s.open_incidents);
+    countTo("k-hour", s.reports_last_hour);
+    countTo("k-wait", s.reports_waiting);
+    countTo("k-areas", new Set(inc.map(i => i.fsa)).size);
+    paintMap(inc); paintSpark(rep); paintIncidents(inc); paintFeed(rep);
+    document.getElementById("chip").classList.remove("down");
+    document.getElementById("status").textContent = "Live";
   } catch (e) {
-    document.getElementById("dot").classList.add("down");
-    document.getElementById("status").textContent = "Can't reach the service";
+    document.getElementById("chip").classList.add("down");
+    document.getElementById("status").textContent = "Offline";
   }
 }
+setInterval(() => { document.getElementById("clock").textContent = new Date().toLocaleTimeString("en-CA", { timeZone: TZ, hour12: false }) + " MT"; }, 250);
 refresh();
-setInterval(refresh, 2000);
+setInterval(refresh, 1500);
 </script>
 </body>
 </html>
