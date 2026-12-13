@@ -41,3 +41,18 @@ def test_rejects_bad_values(extra, msg):
 def test_database_url_required():
     with pytest.raises(ConfigError, match="DATABASE_URL"):
         Settings.from_env({"QUEUE_BACKEND": "memory"})
+
+
+def test_release_and_fault_rate():
+    from outage.config import ConfigError, Settings
+
+    base = {"DATABASE_URL": "postgresql://x", "QUEUE_BACKEND": "memory"}
+    s = Settings.from_env({**base, "RELEASE": "v2-canary", "FAULT_RATE": "0.25"})
+    assert (s.release, s.fault_rate) == ("v2-canary", 0.25)
+    assert Settings.from_env(base).fault_rate == 0.0
+    import pytest
+
+    with pytest.raises(ConfigError):
+        Settings.from_env({**base, "FAULT_RATE": "1.5"})
+    with pytest.raises(ConfigError):
+        Settings.from_env({**base, "RELEASE": "bad release!"})

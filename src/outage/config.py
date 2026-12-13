@@ -7,6 +7,7 @@ Kubernetes injects them from a Secret that is populated from AWS Secrets Manager
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
 
@@ -30,6 +31,9 @@ class Settings:
     incident_window_minutes: int = 30
     relay_batch_size: int = 50
     poll_wait_seconds: int = 10
+    # Release management (progressive delivery)
+    release: str = "dev"  # shown on /version and as a metric label, set per rollout
+    fault_rate: float = 0.0  # demo only: share of API requests that fail with 503
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
@@ -50,6 +54,8 @@ class Settings:
             incident_window_minutes=int(e.get("INCIDENT_WINDOW_MINUTES", "30")),
             relay_batch_size=int(e.get("RELAY_BATCH_SIZE", "50")),
             poll_wait_seconds=int(e.get("POLL_WAIT_SECONDS", "10")),
+            release=e.get("RELEASE", "dev"),
+            fault_rate=float(e.get("FAULT_RATE", "0")),
         )
         s.validate()
         return s
@@ -73,5 +79,9 @@ class Settings:
             raise ConfigError("INCIDENT_WINDOW_MINUTES must be between 1 and 1440")
         if not 1 <= self.relay_batch_size <= 500:
             raise ConfigError("RELAY_BATCH_SIZE must be between 1 and 500")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", self.release):
+            raise ConfigError("RELEASE must be 1-40 letters, digits, dots, dashes or underscores")
+        if not 0.0 <= self.fault_rate <= 1.0:
+            raise ConfigError("FAULT_RATE must be between 0 and 1")
         if not 0 <= self.poll_wait_seconds <= 20:
             raise ConfigError("POLL_WAIT_SECONDS must be between 0 and 20 (SQS long-poll limit)")

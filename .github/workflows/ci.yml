@@ -86,6 +86,13 @@ jobs:
         run: |
           mkdir -p /tmp/rendered
           kubectl kustomize deploy/k8s/overlays/local > /tmp/rendered/local.yaml
+          kubectl kustomize deploy/k8s/overlays/progressive > /tmp/rendered/progressive.yaml
+          cat deploy/gitops/gitserver.yaml deploy/gitops/application.yaml > /tmp/rendered/gitops.yaml
+          # the hashed release ConfigMap name must reach the Rollout (kustomizeconfig.yaml)
+          grep -q 'name: outage-release-' /tmp/rendered/progressive.yaml
+          if yq 'select(.metadata.name == "outage-api") | .kind' /tmp/rendered/progressive.yaml | grep -qx Deployment; then
+            echo "the progressive overlay still contains the plain outage-api Deployment"; exit 1
+          fi
           for c in aws azure; do
             kubectl kustomize deploy/k8s/overlays/$c \
               | sed 's/REPLACE_[A-Z_]*/placeholder/g' > /tmp/rendered/$c.yaml
@@ -94,10 +101,23 @@ jobs:
         run: |
           docker run --rm -v /tmp/rendered:/rendered:ro ghcr.io/yannh/kubeconform:v0.7.0 \
             -strict -summary -kubernetes-version 1.31.0 /rendered/local.yaml /rendered/aws.yaml /rendered/azure.yaml
+      - name: kubeconform with Argo CRD schemas (progressive overlay, GitOps)
+        run: |
+          docker run --rm -v /tmp/rendered:/rendered:ro ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary -kubernetes-version 1.31.0 -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /rendered/progressive.yaml /rendered/gitops.yaml
       - name: promtool check rules
         run: |
           docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 \
             check rules /m/alerts.yml
+      - name: promtool check config (the in-cluster Prometheus used by canary analysis)
+        run: |
+          mkdir -p /tmp/prom
+          yq 'select(.kind == "ConfigMap") | .data["prometheus.yml"]' \
+            deploy/k8s/overlays/progressive/prometheus.yaml > /tmp/prom/prometheus.yml
+          docker run --rm -v /tmp/prom:/p:ro --entrypoint promtool prom/prometheus:v3.5.0 \
+            check config --syntax-only /p/prometheus.yml
       - name: trivy config scan (fails on HIGH/CRITICAL)
         run: |
           docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 config \
@@ -120,3 +140,25 @@ jobs:
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 outage-intake:e2e
+
+  gitops:
+    name: GitOps + canary rollouts on kind (Argo CD, Argo Rollouts, Prometheus)
+    needs: [test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: outage-gitops
+      - run: scripts/e2e-gitops.sh
+        env:
+          CLUSTER: outage-gitops
+          OUT: ${{ runner.temp }}/gitops-evidence
+      - name: keep the evidence (timeline, events, analysis runs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitops-evidence
+          path: ${{ runner.temp }}/gitops-evidence
+          retention-days: 30

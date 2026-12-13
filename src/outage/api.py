@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 import time
 import uuid
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from importlib import resources
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
@@ -59,14 +60,35 @@ class ReportIn(BaseModel):
         return self.postal_code[:3]
 
 
-def create_app(engine: Engine, queue: QueueClient | None = None) -> FastAPI:
-    """`queue` is only used by /readyz; the API publishes through the outbox, never directly."""
+# Probes and scraping must keep working in a faulty release, or Kubernetes would hide the fault.
+UNFAULTED = ("/healthz", "/readyz", "/metrics", "/version")
+
+
+def create_app(
+    engine: Engine,
+    queue: QueueClient | None = None,
+    *,
+    release: str = "dev",
+    fault_rate: float = 0.0,
+    rand=random.random,
+) -> FastAPI:
+    """`queue` is only used by /readyz; the API publishes through the outbox, never directly.
+
+    `fault_rate` exists for the progressive-delivery demo: a release built with FAULT_RATE=0.3
+    fails 30% of real requests, which is what the canary analysis must catch.
+    """
     app = FastAPI(title="Outage intake", version="1.0.0")
+    metrics.BUILD_INFO.labels(release).set(1)
 
     @app.middleware("http")
     async def timing(request: Request, call_next):
         start = time.perf_counter()
-        response = await call_next(request)
+        if fault_rate > 0 and request.url.path not in UNFAULTED and rand() < fault_rate:
+            metrics.FAULTS_INJECTED.inc()
+            response = JSONResponse({"detail": "injected fault"}, status_code=503)
+        else:
+            response = await call_next(request)
+        response.headers["X-Release"] = release
         route = request.scope.get("route")
         path = getattr(route, "path", "unmatched")
         metrics.HTTP_LATENCY.labels(request.method, path, str(response.status_code)).observe(
@@ -123,6 +145,10 @@ def create_app(engine: Engine, queue: QueueClient | None = None) -> FastAPI:
     @app.get("/incidents")
     def incidents(status: str = Query("open", pattern="^(open|resolved)$"), limit: int = Query(100, ge=1, le=500)):
         return db.list_incidents(engine, status, limit)
+
+    @app.get("/version")
+    def version():
+        return {"release": release}
 
     @app.get("/healthz")
     def healthz():

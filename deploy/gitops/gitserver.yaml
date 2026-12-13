@@ -1,0 +1,83 @@
+# A Git server inside the cluster, standing in for GitHub. Argo CD reads the desired state from it.
+# scripts/e2e-gitops.sh seeds it and makes each release as a commit (git exec'd inside this pod).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitops
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitserver
+  namespace: gitops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gitserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gitserver
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10003
+        runAsGroup: 10003
+        fsGroup: 10003
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-repo
+          image: outage-gitserver:e2e
+          command: ["sh", "-c", "git init --bare -b main /srv/outage.git"]
+          volumeMounts:
+            - {name: repo, mountPath: /srv}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits: {memory: 64Mi}
+      containers:
+        - name: git
+          image: outage-gitserver:e2e
+          env:
+            - {name: HOME, value: /home/git}
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - {name: repo, mountPath: /srv}
+            - {name: work, mountPath: /work}
+            - {name: home, mountPath: /home/git}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - {name: repo, emptyDir: {sizeLimit: 256Mi}}
+        - {name: work, emptyDir: {sizeLimit: 256Mi}}
+        - {name: home, emptyDir: {sizeLimit: 16Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitserver
+  namespace: gitops
+spec:
+  selector:
+    app.kubernetes.io/name: gitserver
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

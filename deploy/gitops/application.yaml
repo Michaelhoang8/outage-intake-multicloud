@@ -1,0 +1,26 @@
+# Argo CD watches the progressive overlay in Git and keeps the cluster matching it:
+# automated sync, deletes what was removed from Git (prune), and undoes manual edits (selfHeal).
+# For a real cluster, point repoURL at the GitHub repository and path at overlays/aws or overlays/azure.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: outage-intake
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitops.svc.cluster.local/outage.git
+    targetRevision: main
+    path: deploy/k8s/overlays/progressive
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: outage-local
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 2m}

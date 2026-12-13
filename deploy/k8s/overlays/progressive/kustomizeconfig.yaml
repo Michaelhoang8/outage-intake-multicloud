@@ -1,0 +1,25 @@
+# Teach Kustomize that a Rollout refers to ConfigMaps and Secrets like a Deployment does, so the
+# hashed names of generated config (outage-release-<hash>) are filled in. A changed release.env
+# therefore changes the pod template, and that change is what starts a new canary.
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/containers/envFrom/configMapRef/name
+        kind: Rollout
+      - path: spec/template/spec/containers/env/valueFrom/configMapKeyRef/name
+        kind: Rollout
+      - path: spec/template/spec/volumes/configMap/name
+        kind: Rollout
+  - kind: Secret
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/containers/envFrom/secretRef/name
+        kind: Rollout
+      - path: spec/template/spec/containers/env/valueFrom/secretKeyRef/name
+        kind: Rollout
+  - kind: ServiceAccount
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/serviceAccountName
+        kind: Rollout

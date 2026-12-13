@@ -1,0 +1,19 @@
+# The base denies all ingress. Prometheus must accept queries from the Argo Rollouts controller
+# (which runs the canary analysis) and from inside this namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outage-allow-prometheus-queries
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: outage-prometheus
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo-rollouts
+      ports:
+        - port: 9090
