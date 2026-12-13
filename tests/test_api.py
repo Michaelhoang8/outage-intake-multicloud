@@ -115,3 +115,24 @@ def test_dashboard_recent_reports_and_stats(client, engine):
     assert client.get("/stats").json() == {
         "reports_last_hour": 3, "reports_waiting": 3, "open_incidents": 0, "reports_total": 3,
     }
+
+
+def test_release_is_reported(engine):
+    c = TestClient(create_app(engine, MemoryQueue(), release="v7"))
+    r = c.get("/version")
+    assert r.json() == {"release": "v7"}
+    assert r.headers["X-Release"] == "v7"
+
+
+def test_fault_rate_fails_real_requests_but_never_probes(engine):
+    # A deterministic "random" that always says yes: every eligible request is faulted.
+    c = TestClient(create_app(engine, MemoryQueue(), release="bad", fault_rate=0.3, rand=lambda: 0.1))
+    assert c.get("/stats").status_code == 503
+    assert c.post("/reports", json=report(), headers={"Idempotency-Key": "key-fault1"}).status_code == 503
+    for probe in ("/healthz", "/readyz", "/metrics", "/version"):
+        assert c.get(probe).status_code == 200, probe
+
+
+def test_fault_rate_spares_requests_above_the_threshold(engine):
+    c = TestClient(create_app(engine, MemoryQueue(), fault_rate=0.3, rand=lambda: 0.9))
+    assert c.get("/stats").status_code == 200

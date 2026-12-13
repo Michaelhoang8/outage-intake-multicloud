@@ -42,7 +42,8 @@ def main(argv: list[str] | None = None) -> None:
 
         from .api import create_app
 
-        uvicorn.run(create_app(engine, None), host="0.0.0.0", port=args.port, log_level="info")
+        app = create_app(engine, None, release=settings.release, fault_rate=settings.fault_rate)
+        uvicorn.run(app, host="0.0.0.0", port=args.port, log_level="info")
         return
 
     queue = build_queue(settings)

@@ -65,6 +65,33 @@ sends test reports through it, and checks the results. Excerpt from a real run
 
 ---
 
+## Safe releases: GitOps and canary rollouts
+
+Nobody runs `kubectl apply` to ship a release. A release is a Git commit, and the cluster updates itself to match it:
+
+- **Argo CD watches the Git repo.** When a commit lands, it brings the cluster in line, and it undoes any change made by hand.
+- **Argo Rollouts releases it to a few users first.** The new version gets 20% of the traffic, then 50%, then 100%.
+- **Before each step, Prometheus checks it.** If more than 2% of requests fail, or the slowest 5% take over half a second, the rollout stops and all traffic goes back to the old version. No person has to notice.
+
+CI tests this for real on every run. It builds a throwaway Kubernetes cluster, runs a Git server inside it, and installs Argo CD, Argo Rollouts and Prometheus. Then it pushes three releases:
+
+<p align="center"><img src="docs/media/gitops-canary.png" alt="Chart of live traffic by release during the CI run: a broken v2 gets a slice of traffic, fails its check and disappears; a healthy v3 grows from 20% to 50% to 100%" width="100%"></p>
+
+1. **v1 deploys from Git.** Argo CD picked up the commit within seconds.
+2. **v2 is broken on purpose: 30% of its requests fail.** It got 20% of the traffic. Prometheus measured a 34% error rate, and the rollout was aborted about 40 seconds after the commit. Only v1 kept serving, and the failed check was recorded. The fix was then a `git revert`, like any other change.
+3. **v3 is healthy.** It passed both checks and was promoted to 100% with no one touching the cluster.
+
+Where it lives:
+- `deploy/k8s/overlays/progressive/`: the Rollout, the checks (an AnalysisTemplate) and Prometheus.
+- `deploy/gitops/`: the Argo CD Application and the in-cluster Git server.
+- `scripts/e2e-gitops.sh`: the test that proves all of the above.
+
+The chart is drawn from that run's own records by `scripts/render_gitops_timeline.py`.
+
+**Honest scope:**
+- The Git server runs inside the test cluster, so the test needs no outside service. A real setup would point Argo CD at GitHub.
+- The checks use traffic from a load generator, not real users.
+
 ## For technical reviewers
 
 Customers report power outages through a REST API. Reports are stored in PostgreSQL, published to a

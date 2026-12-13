@@ -19,3 +19,5 @@ WORKER_MESSAGES = Counter(
     "outage_worker_messages_total", "Queue messages handled by the worker", ["result"]
 )  # result: grouped | duplicate | invalid | error
 INCIDENTS_OPENED = Counter("outage_incidents_opened_total", "Incidents opened by the worker")
+BUILD_INFO = Gauge("outage_build_info", "Always 1; labelled with the running release", ["release"])
+FAULTS_INJECTED = Counter("outage_faults_injected_total", "Requests failed on purpose (FAULT_RATE demo)")
