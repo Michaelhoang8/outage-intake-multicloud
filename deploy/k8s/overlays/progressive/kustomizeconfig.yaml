@@ -23,3 +23,9 @@ nameReference:
     fieldSpecs:
       - path: spec/template/spec/serviceAccountName
         kind: Rollout
+# ...and that a Rollout's containers have images, so the overlay's image tags apply to it too.
+images:
+  - path: spec/template/spec/containers/image
+    kind: Rollout
+  - path: spec/template/spec/initContainers/image
+    kind: Rollout

@@ -90,6 +90,8 @@ jobs:
           { cat deploy/gitops/gitserver.yaml; echo '---'; cat deploy/gitops/application.yaml; } > /tmp/rendered/gitops.yaml
           # the hashed release ConfigMap name must reach the Rollout (kustomizeconfig.yaml)
           grep -q 'name: outage-release-' /tmp/rendered/progressive.yaml
+          # ...and so must the overlay's image tag
+          test "$(yq 'select(.kind == "Rollout") | .spec.template.spec.containers[0].image' /tmp/rendered/progressive.yaml)" = "outage-intake:e2e"
           if yq 'select(.metadata.name == "outage-api") | .kind' /tmp/rendered/progressive.yaml | grep -qx Deployment; then
             echo "the progressive overlay still contains the plain outage-api Deployment"; exit 1
           fi
