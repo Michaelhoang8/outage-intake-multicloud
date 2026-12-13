@@ -15,6 +15,11 @@ resources:
   - networkpolicy.yaml
 configurations:
   - kustomizeconfig.yaml
+# The image tag set in ../local only reaches resources defined there, so the Rollout gets it here.
+images:
+  - name: outage-intake
+    newName: outage-intake
+    newTag: e2e
 configMapGenerator:
   - name: outage-release
     envs: [release.env]
