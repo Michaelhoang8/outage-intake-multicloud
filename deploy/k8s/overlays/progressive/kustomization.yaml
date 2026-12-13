@@ -23,6 +23,10 @@ images:
 configMapGenerator:
   - name: outage-release
     envs: [release.env]
+    options:
+      # Keep old releases' ConfigMaps: after an abort, the stable pods still point at theirs.
+      annotations:
+        argocd.argoproj.io/sync-options: Prune=false
 patches:
   # The Rollout below replaces the plain Deployment of the API.
   - patch: |-

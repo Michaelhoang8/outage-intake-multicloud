@@ -17,7 +17,7 @@ spec:
       successCondition: len(result) > 0 && result[0] <= 0.02
       provider:
         prometheus:
-          address: http://outage-prometheus:9090
+          address: http://outage-prometheus.outage-local.svc.cluster.local:9090  # the controller runs in another namespace
           query: |
             (sum(rate(outage_http_request_seconds_count{rollouts_pod_template_hash="{{args.canary-hash}}",route!~"/metrics|/healthz|/readyz|/version",status=~"5.."}[1m])) or vector(0))
             /
@@ -31,6 +31,6 @@ spec:
       successCondition: len(result) > 0 && result[0] <= 0.5
       provider:
         prometheus:
-          address: http://outage-prometheus:9090
+          address: http://outage-prometheus.outage-local.svc.cluster.local:9090  # the controller runs in another namespace
           query: |
             histogram_quantile(0.95, sum by (le) (rate(outage_http_request_seconds_bucket{rollouts_pod_template_hash="{{args.canary-hash}}",route!~"/metrics|/healthz|/readyz|/version"}[1m])))
