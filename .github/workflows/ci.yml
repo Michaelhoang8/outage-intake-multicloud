@@ -87,7 +87,7 @@ jobs:
           mkdir -p /tmp/rendered
           kubectl kustomize deploy/k8s/overlays/local > /tmp/rendered/local.yaml
           kubectl kustomize deploy/k8s/overlays/progressive > /tmp/rendered/progressive.yaml
-          cat deploy/gitops/gitserver.yaml deploy/gitops/application.yaml > /tmp/rendered/gitops.yaml
+          { cat deploy/gitops/gitserver.yaml; echo '---'; cat deploy/gitops/application.yaml; } > /tmp/rendered/gitops.yaml
           # the hashed release ConfigMap name must reach the Rollout (kustomizeconfig.yaml)
           grep -q 'name: outage-release-' /tmp/rendered/progressive.yaml
           if yq 'select(.metadata.name == "outage-api") | .kind' /tmp/rendered/progressive.yaml | grep -qx Deployment; then

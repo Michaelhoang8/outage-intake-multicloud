@@ -135,8 +135,7 @@ kubectl -n gitops rollout status deploy/gitserver --timeout=120s
 # --- 2. release v1 from Git -----------------------------------------------------------------------
 log git "pushing the manifests to the in-cluster Git server"
 tar -C "$ROOT" -cf - deploy/k8s | kubectl -n gitops exec -i deploy/gitserver -- tar -C /work -xf -
-V1=$(git_in_pod "cd /work && git init -q -b main && git config user.name 'Release bot' \
-  && git config user.email release@example.com && printf 'RELEASE=v1\nFAULT_RATE=0\n' > deploy/k8s/overlays/progressive/release.env \
+V1=$(git_in_pod "cd /work && git init -q -b main && printf 'RELEASE=v1\nFAULT_RATE=0\n' > deploy/k8s/overlays/progressive/release.env \
   && git add -A && git commit -q -m 'Release v1' && git push -q /srv/outage.git main && git rev-parse HEAD")
 log commit "v1 ${V1:0:7}"
 
