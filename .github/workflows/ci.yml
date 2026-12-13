@@ -163,9 +163,9 @@ jobs:
         with:
           name: gitops-evidence
           path: ${{ runner.temp }}/gitops-evidence
+          retention-days: 30
       - name: print the timeline and events (readable straight from the log)
         if: always()
         run: |
           cd "${{ runner.temp }}/gitops-evidence" || exit 0
           for f in events.jsonl timeline.jsonl; do echo "=== $f"; cat "$f"; done
-          retention-days: 30
