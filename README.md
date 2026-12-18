@@ -129,25 +129,6 @@ flowchart LR
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-### Built for a real job posting
-
-This project targets **IBM's Associate Cloud Engineer (September 2026 – Calgary)** posting, job ID 124549:
-an entry-level role supporting delivery across AWS, Azure and Google Cloud.
-
-| The posting asks for | Where it is in this repo |
-|---|---|
-| Hands-on work with two or more cloud platforms | `infra/aws` (SQS, IAM/IRSA, ECR, Secrets Manager, KMS, CloudWatch, SNS) and `infra/azure` (Service Bus, managed identities, ACR, Key Vault, Azure Monitor, Log Analytics) |
-| Infrastructure as code, Terraform preferred | Both clouds in Terraform; validated, linted, and the AWS stack applied and destroyed in CI |
-| Docker and Kubernetes | One hardened image; Kustomize base with `local`, `aws` and `azure` overlays; end-to-end test on kind |
-| CI/CD with GitHub Actions | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): tests, Terraform, schema validation, security scans, e2e |
-| Cloud-native concepts: microservices, REST, scalable design | Separate api / relay / worker deployments scaling independently, REST API, queue-based decoupling |
-| Monitoring (Prometheus, Grafana, ...) | `/metrics` on every component, [`monitoring/alerts.yml`](monitoring/alerts.yml), [`monitoring/grafana-dashboard.json`](monitoring/grafana-dashboard.json) |
-| IAM, least privilege, secrets management | Per-workload roles scoped to one queue; Key Vault/Secrets Manager; queue policy denies non-TLS access |
-| SQL and messaging (Kafka, Service Bus, SQS, SNS) | PostgreSQL with plain, reviewable SQL; SQS and Service Bus behind one interface; SNS for alarms |
-| Python, Bash | Python service; Bash deployment scripts (shellcheck-clean) |
-| Incident management, operational runbooks | [docs/RUNBOOK.md](docs/RUNBOOK.md), linked from every alarm |
-| Troubleshooting | `/readyz` dependency checks, structured JSON logs, failure diagnostics dumped automatically when the e2e test fails |
-
 ### Run it
 
 **Tests** (needs Python 3.11+ and a PostgreSQL server):
