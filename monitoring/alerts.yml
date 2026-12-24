@@ -47,3 +47,42 @@ groups:
         annotations:
           summary: p95 latency for report submission is above 500 ms
           runbook: docs/RUNBOOK.md#api-errors
+
+  # The promise: 99% of reports are matched to an outage within 10 seconds of arriving.
+  # Each alert compares a long and a short window, so it fires on a real problem and clears
+  # soon after the fix. 14.4 means a month's allowance of slow reports would be gone in 2 days.
+  # Reports that are never matched do not count here; the backlog alerts above cover those.
+  - name: outage-intake-slo
+    rules:
+      - record: outage:reports_slow:ratio_rate5m
+        expr: |
+          1 - sum(rate(outage_report_time_to_grouped_seconds_bucket{le="10.0"}[5m]))
+            / (sum(rate(outage_report_time_to_grouped_seconds_count[5m])) > 0)
+      - record: outage:reports_slow:ratio_rate30m
+        expr: |
+          1 - sum(rate(outage_report_time_to_grouped_seconds_bucket{le="10.0"}[30m]))
+            / (sum(rate(outage_report_time_to_grouped_seconds_count[30m])) > 0)
+      - record: outage:reports_slow:ratio_rate1h
+        expr: |
+          1 - sum(rate(outage_report_time_to_grouped_seconds_bucket{le="10.0"}[1h]))
+            / (sum(rate(outage_report_time_to_grouped_seconds_count[1h])) > 0)
+      - record: outage:reports_slow:ratio_rate6h
+        expr: |
+          1 - sum(rate(outage_report_time_to_grouped_seconds_bucket{le="10.0"}[6h]))
+            / (sum(rate(outage_report_time_to_grouped_seconds_count[6h])) > 0)
+      - alert: OutageReportsSlowFastBurn
+        expr: outage:reports_slow:ratio_rate1h > 14.4 * 0.01 and outage:reports_slow:ratio_rate5m > 14.4 * 0.01
+        labels:
+          severity: page
+        annotations:
+          summary: Reports are reaching the map too slowly
+          description: "{{ $value | humanizePercentage }} of reports in the last hour took over 10 seconds."
+          runbook: docs/RUNBOOK.md#slow-reports
+      - alert: OutageReportsSlowSlowBurn
+        expr: outage:reports_slow:ratio_rate6h > 6 * 0.01 and outage:reports_slow:ratio_rate30m > 6 * 0.01
+        labels:
+          severity: ticket
+        annotations:
+          summary: A steady share of reports is slow
+          description: "{{ $value | humanizePercentage }} of reports in the last 6 hours took over 10 seconds."
+          runbook: docs/RUNBOOK.md#slow-reports

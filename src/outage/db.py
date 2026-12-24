@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -10,6 +12,8 @@ from importlib import resources
 from typing import Any
 
 from sqlalchemy import Engine, create_engine, text
+
+log = logging.getLogger("outage.db")
 
 
 def make_engine(database_url: str) -> Engine:
@@ -26,6 +30,41 @@ def migrate(engine: Engine) -> None:
         conn.exec_driver_sql(sql)
 
 
+OUTBOX_CHANNEL = "outage_outbox"
+
+
+class OutboxBell:
+    """Lets the relay sleep until a report is saved, instead of checking on a timer.
+
+    A missed or broken notification only costs time: `wait` always returns after `seconds`,
+    and the relay then looks at the outbox table, which remains the source of truth.
+    """
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+        self._conn = None
+
+    def wait(self, seconds: float) -> None:
+        started = time.monotonic()
+        try:
+            if self._conn is None:
+                self._conn = self._engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+                self._conn.exec_driver_sql(f"LISTEN {OUTBOX_CHANNEL}")
+                return  # something may have arrived before we were listening: look once now
+            for _ in self._conn.connection.driver_connection.notifies(timeout=seconds, stop_after=1):
+                pass
+        except Exception:  # noqa: BLE001 - fall back to the timer until the database is back
+            log.warning("outbox notifications unavailable; checking on a timer", exc_info=True)
+            self.close()
+            time.sleep(max(0.0, seconds - (time.monotonic() - started)))
+
+    def close(self) -> None:
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            conn.invalidate()  # never hand a listening connection back to the pool
+            conn.close()
+
+
 def ping(engine: Engine) -> None:
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
@@ -40,18 +79,22 @@ class NewReport:
     reported_at: datetime
 
 
-def create_report(engine: Engine, r: NewReport) -> tuple[uuid.UUID, bool]:
+def create_report(
+    engine: Engine, r: NewReport, rid: uuid.UUID | None = None, traceparent: str | None = None
+) -> tuple[uuid.UUID, bool]:
     """Insert a report and its outbox row in one transaction.
 
     Returns (report_id, created). A repeated idempotency key returns the original id with created=False;
     a reused key with a different body raises IdempotencyConflict.
     """
-    rid = uuid.uuid4()
+    rid = rid or uuid.uuid4()
     payload = {
         "report_id": str(rid),
         "fsa": r.fsa,
         "reported_at": r.reported_at.isoformat(),
     }
+    if traceparent:
+        payload["traceparent"] = traceparent
     with engine.begin() as conn:
         row = conn.execute(
             text(
@@ -92,6 +135,8 @@ def create_report(engine: Engine, r: NewReport) -> tuple[uuid.UUID, bool]:
             text("INSERT INTO outbox (report_id, payload) VALUES (:id, CAST(:payload AS JSONB))"),
             {"id": rid, "payload": json.dumps(payload)},
         )
+        # Delivered by PostgreSQL only if this transaction commits, so it can never run ahead.
+        conn.execute(text("SELECT pg_notify(:channel, '')"), {"channel": OUTBOX_CHANNEL})
         return rid, True
 
 
@@ -213,6 +258,7 @@ class OutboxRow:
     id: int
     report_id: uuid.UUID
     payload: dict[str, Any]
+    created_at: datetime
 
 
 def claim_outbox(conn, limit: int) -> list[OutboxRow]:
@@ -220,7 +266,7 @@ def claim_outbox(conn, limit: int) -> list[OutboxRow]:
     rows = conn.execute(
         text(
             """
-            SELECT id, report_id, payload FROM outbox
+            SELECT id, report_id, payload, created_at FROM outbox
             WHERE published_at IS NULL
             ORDER BY id
             LIMIT :limit
@@ -229,7 +275,7 @@ def claim_outbox(conn, limit: int) -> list[OutboxRow]:
         ),
         {"limit": limit},
     ).all()
-    return [OutboxRow(r.id, r.report_id, r.payload) for r in rows]
+    return [OutboxRow(r.id, r.report_id, r.payload, r.created_at) for r in rows]
 
 
 def mark_published(conn, outbox_id: int) -> None:
@@ -327,6 +373,16 @@ def group_report(engine: Engine, report_id: uuid.UUID, window: timedelta) -> tup
             {"iid": iid, "rid": report_id},
         )
         return result, iid
+
+
+def seconds_since_received(engine: Engine, report_id: uuid.UUID) -> float:
+    with engine.connect() as conn:
+        return float(
+            conn.execute(
+                text("SELECT EXTRACT(EPOCH FROM now() - received_at) FROM reports WHERE id = :id"),
+                {"id": report_id},
+            ).scalar_one()
+        )
 
 
 def utcnow() -> datetime:

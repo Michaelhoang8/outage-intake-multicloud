@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from prometheus_client import start_http_server
 
-from . import db, relay, worker
+from . import db, relay, tracing, worker
 from .config import Settings
 from .queues import build_queue
 
@@ -25,8 +25,10 @@ def main(argv: list[str] | None = None) -> None:
 
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
-        format='{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}',
+        format='{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s","trace_id":"%(trace_id)s"}',
     )
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(tracing.TraceIdFilter())
     settings = Settings.from_env()
     engine = db.make_engine(settings.database_url)
 
@@ -34,6 +36,8 @@ def main(argv: list[str] | None = None) -> None:
         db.migrate(engine)
         logging.getLogger("outage").info("schema applied")
         return
+
+    provider = tracing.setup(args.command, engine, settings.release)
 
     if args.command == "api":
         # The API only needs the database: it publishes through the outbox, so its pod identity
@@ -44,6 +48,7 @@ def main(argv: list[str] | None = None) -> None:
 
         app = create_app(engine, None, release=settings.release, fault_rate=settings.fault_rate)
         uvicorn.run(app, host="0.0.0.0", port=args.port, log_level="info")
+        provider.shutdown()
         return
 
     queue = build_queue(settings)
@@ -64,6 +69,7 @@ def main(argv: list[str] | None = None) -> None:
             )
     finally:
         queue.close()
+        provider.shutdown()
 
 
 if __name__ == "__main__":

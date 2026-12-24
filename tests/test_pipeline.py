@@ -125,3 +125,50 @@ def test_out_of_order_arrival_extends_incident_backwards(engine):
     [inc] = db.list_incidents(engine)
     assert inc["report_count"] == 2
     assert inc["opened_at"] == T0.isoformat()
+
+
+def test_relay_wakes_as_soon_as_a_report_is_saved(engine):
+    """Without the notification this would take the full 30 seconds."""
+    import threading
+    import time
+
+    from outage import relay
+
+    queue, stop = MemoryQueue(), threading.Event()
+    thread = threading.Thread(target=relay.run, args=(engine, queue, 10, 30.0, stop.is_set))
+    thread.start()
+    try:
+        time.sleep(1.0)  # the relay is now asleep
+        started = time.monotonic()
+        db.create_report(engine, db.NewReport("bell-key-1", "ACCT-1", "T2P", "Power out", db.utcnow()))
+        while queue.depth() == 0 and time.monotonic() - started < 10:
+            time.sleep(0.005)
+        assert queue.depth() == 1
+        assert time.monotonic() - started < 2
+    finally:
+        stop.set()
+        db.create_report(engine, db.NewReport("bell-key-2", "ACCT-1", "T2P", "Wake up", db.utcnow()))
+        thread.join(10)
+    assert not thread.is_alive()
+
+
+def test_bell_falls_back_to_the_timer_when_its_connection_dies(engine):
+    import time
+
+    from sqlalchemy import text
+
+    bell = db.OutboxBell(engine)
+    bell.wait(5)  # starts listening
+    with engine.begin() as conn:
+        conn.execute(
+            text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN%'")
+        )
+    started = time.monotonic()
+    bell.wait(0.3)
+    assert 0.25 < time.monotonic() - started < 3
+    bell.wait(5)  # reconnects
+    db.create_report(engine, db.NewReport("bell-key-3", "ACCT-1", "T2P", "Power out", db.utcnow()))
+    started = time.monotonic()
+    bell.wait(5)
+    assert time.monotonic() - started < 2
+    bell.close()

@@ -14,9 +14,10 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
+from opentelemetry.trace import SpanKind
 from sqlalchemy import Engine
 
-from . import db, metrics
+from . import db, metrics, tracing
 from .queues import QueueClient
 
 # Canadian postal code; Alberta FSAs start with T.
@@ -101,21 +102,34 @@ def create_app(
         body: ReportIn,
         response: Response,
         idempotency_key: str = Header(min_length=8, max_length=100),
+        traceparent: str | None = Header(None, max_length=100),
     ):
-        try:
-            rid, created = db.create_report(
-                engine,
-                db.NewReport(
-                    idempotency_key=idempotency_key,
-                    account_id=body.account_id,
-                    fsa=body.fsa,
-                    description=body.description,
-                    reported_at=body.reported_at,
-                ),
-            )
-        except db.IdempotencyConflict as e:
-            metrics.REPORTS.labels("rejected").inc()
-            raise HTTPException(409, str(e)) from e
+        new_id = uuid.uuid4()
+        with tracing.step(
+            "Receive report", parent=traceparent, kind=SpanKind.SERVER, http__route="/reports", fsa=body.fsa
+        ) as span:
+            try:
+                with tracing.step("Save report", db__system="postgresql") as save:
+                    rid, created = db.create_report(
+                        engine,
+                        db.NewReport(
+                            idempotency_key=idempotency_key,
+                            account_id=body.account_id,
+                            fsa=body.fsa,
+                            description=body.description,
+                            reported_at=body.reported_at,
+                        ),
+                        new_id,
+                        tracing.current(),
+                    )
+                    if created:
+                        save.set_attribute("report.id", str(rid))
+            except db.IdempotencyConflict as e:
+                tracing.failed(span, "idempotency key reused")
+                metrics.REPORTS.labels("rejected").inc()
+                raise HTTPException(409, str(e)) from e
+            # A retry that created nothing is not part of the report's own journey.
+            span.set_attribute("report.id" if created else "report.duplicate_of", str(rid))
         metrics.REPORTS.labels("accepted" if created else "duplicate").inc()
         if not created:
             response.status_code = 200
@@ -141,6 +155,13 @@ def create_app(
         if r is None:
             raise HTTPException(404, "report not found")
         return r
+
+    @app.get("/reports/{report_id}/journey")
+    def journey(report_id: uuid.UUID):
+        """Every timed step this report went through, across all services."""
+        if db.get_report(engine, report_id) is None:
+            raise HTTPException(404, "report not found")
+        return tracing.journey(engine, report_id)
 
     @app.get("/incidents")
     def incidents(status: str = Query("open", pattern="^(open|resolved)$"), limit: int = Query(100, ge=1, le=500)):

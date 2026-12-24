@@ -61,5 +61,5 @@ def clean(request):
         return
     eng = request.getfixturevalue("engine")
     with eng.begin() as conn:
-        conn.execute(text("TRUNCATE outbox, reports, incidents RESTART IDENTITY CASCADE"))
+        conn.execute(text("TRUNCATE journey_spans, outbox, reports, incidents RESTART IDENTITY CASCADE"))
     yield

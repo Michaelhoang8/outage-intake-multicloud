@@ -34,3 +34,20 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (id) WHERE published_at IS NULL;
+
+-- One row per timed step in a report's journey (see tracing.py). Pruned after a week by the relay.
+CREATE TABLE IF NOT EXISTS journey_spans (
+    span_id     TEXT     PRIMARY KEY,
+    trace_id    TEXT     NOT NULL,
+    parent_id   TEXT,
+    report_id   UUID     NOT NULL REFERENCES reports (id) ON DELETE CASCADE,
+    service     TEXT     NOT NULL,
+    name        TEXT     NOT NULL,
+    started_ns  BIGINT   NOT NULL,
+    ended_ns    BIGINT   NOT NULL CHECK (ended_ns >= started_ns),
+    ok          BOOLEAN  NOT NULL,
+    detail      JSONB    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS journey_spans_by_report ON journey_spans (report_id);
+CREATE INDEX IF NOT EXISTS journey_spans_by_age ON journey_spans (ended_ns);

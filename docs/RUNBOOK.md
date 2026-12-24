@@ -12,7 +12,7 @@ kubectl -n outage logs deploy/outage-relay  --since=15m | tail -100
 curl -s http://<api>/readyz      # {"checks": {"database": "ok"}} when healthy
 ```
 
-Logs are JSON, one object per line, with `level`, `logger` and `msg`.
+Logs are JSON, one object per line, with `level`, `logger`, `msg` and `trace_id`.
 
 <a id="dead-letter"></a>
 ## Messages in the dead-letter queue
