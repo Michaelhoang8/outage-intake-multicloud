@@ -194,6 +194,34 @@
           "legendFormat": "{{route}} {{status}}"
         }
       ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Reports on the map within 10 seconds (promise: 99%)",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - outage:reports_slow:ratio_rate1h",
+          "legendFormat": "last hour"
+        }
+      ]
     }
   ]
 }

@@ -75,3 +75,18 @@ Azure Monitor `alert-outage-<env>-backlog` (> 100 active messages).
 2. Check API pod restarts and memory: `kubectl -n outage top pods` (needs metrics-server).
 3. 4xx rates (dashboard panel *API errors*) usually point to a misbehaving client, not the service.
    A burst of 409s means a client is reusing idempotency keys for different reports.
+
+<a id="slow-reports"></a>
+## Reports are reaching the map slowly
+
+**Alerts:** Prometheus `OutageReportsSlowFastBurn` (page), `OutageReportsSlowSlowBurn` (ticket).
+
+**Meaning:** more reports than promised took over 10 seconds to be matched to an outage. None are lost.
+
+1. Open the dashboard and click a few recent slow reports. The longest bar names the culprit:
+   - *Waiting to be sent*: the relay is down, restarting or backing off. See [outbox](#outbox).
+   - *Waiting in the queue*: not enough healthy workers. See [backlog](#backlog).
+   - *Match to an outage*, slow or failed: the database is slow or locked. Check long-running queries.
+2. Copy the trace id into the log search to see every line about that report, from every program.
+3. `outbox notifications unavailable` in the relay log means it fell back to checking on a timer. That adds
+   up to a second per report, which is not enough to cause this alert on its own.

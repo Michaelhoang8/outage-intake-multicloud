@@ -36,7 +36,8 @@ Recorded from the real app running locally ·
    power is out, how severe each outage is, and every report as it arrives.
 4. **If something goes wrong, someone is alerted.** Alarms and a step-by-step [runbook](docs/RUNBOOK.md)
    tell the on-call person what to check.
-5. **The whole cloud setup is written as code**, so it is rebuilt the same way every time instead of
+5. **Every report can be followed.** Click one on the dashboard and see how long each step took.
+6. **The whole cloud setup is written as code**, so it is rebuilt the same way every time instead of
    being clicked together by hand.
 
 It is tested automatically on GitHub's servers and against cloud emulators; it is not running on a
@@ -51,8 +52,8 @@ paid AWS or Azure account. Details in [what has and has not been verified](docs/
 | **Containers and Kubernetes** | Docker image and Kubernetes setup, deployed to a temporary Kubernetes cluster on every change |
 | **CI/CD** | GitHub Actions runs tests, security scans and a full deployment test on every push |
 | **Security** | Each component gets only the access it needs; no passwords or access keys stored in code |
-| **Monitoring and on-call** | Metrics, alerts, a Grafana dashboard and a runbook for every alert |
-| **Software engineering** | Python API, PostgreSQL, 34 automated tests |
+| **Monitoring and on-call** | OpenTelemetry tracing across every program, a service-level promise with tested alerts, Prometheus metrics, a Grafana dashboard and a runbook for every alert |
+| **Software engineering** | Python API, PostgreSQL, 54 automated tests |
 | **Front end** | Animated live dashboard in plain HTML, CSS and JavaScript (no frameworks), with a schematic area map drawn in SVG |
 
 ## Proof it runs on Kubernetes
@@ -64,6 +65,27 @@ sends test reports through it, and checks the results. Excerpt from a real run
 <img src="docs/media/kubernetes-e2e-ci.png" alt="GitHub Actions log: Kubernetes deployment rolled out, smoke test and dead-letter test passed" width="720">
 
 ---
+
+## Following one report, and making it 19 times faster
+
+Three separate programs handle each report, and they never talk to each other directly. When something is slow, which one is to blame? Click any report on the dashboard to find out:
+
+<p align="center"><img src="docs/media/journey.png" alt="One report's journey: 471 milliseconds, of which 441 were spent waiting to be sent" width="80%"></p>
+
+The answer was a surprise: **95% of the time, nobody was working.** The program that sends reports onward was asleep, checking for new ones once a second. Now the database wakes it the moment a report is saved. If that signal is ever missed, the old timer still catches it.
+
+| 60 reports sent at random moments | Before | After |
+| --- | ---: | ---: |
+| Typical time from arriving to being on the map | 593 ms | **31 ms** |
+| Slowest 1 in 20 | 997 ms | **42 ms** |
+
+Measured on one computer with a stand-in for the cloud queue, so real clouds will add network time to both columns.
+
+**How it works.** The trace position (W3C `traceparent`) is saved inside the outbox row and then inside the queue message, so the API, the relay and the workers all add to one [OpenTelemetry](https://opentelemetry.io) trace. It also continues a trace the caller started. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the same traces to Jaeger, Tempo or a cloud provider. Every log line carries its trace id. If tracing breaks, reports are unaffected.
+
+**The promise:** 99% of reports on the map within 10 seconds. Two burn-rate alerts watch it: one pages someone when the month's allowance is going fast, one opens a ticket for a slow leak. CI feeds both alerts healthy, broken, leaking and silent traffic to check they fire only when they should, and checks that a real Jaeger server receives all six steps.
+
+[Tracing](src/outage/tracing.py) · [Alerts](monitoring/alerts.yml) · [Alert tests](monitoring/alerts.test.yml)
 
 ## Safe releases: GitOps and canary rollouts
 
@@ -139,6 +161,14 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres pytest -v
 ```
 
 The SQS tests start an in-process [moto](https://github.com/getmoto/moto) server, so no AWS account is needed.
+
+**Whole system on one computer** (same requirements, then open http://127.0.0.1:8080):
+
+```sh
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
+python scripts/run_local.py
+python scripts/demo_traffic.py http://127.0.0.1:8080
+```
 
 **Whole system on Kubernetes** (needs Docker, [kind](https://kind.sigs.k8s.io/) and kubectl):
 
