@@ -1,30 +1,17 @@
-<p align="center">
-  <img src="docs/media/banner.png" alt="Gridwatch: customers report power outages, Gridwatch groups them into outages live" width="100%">
-</p>
+# Gridwatch
 
 <p align="center">
-  <a href="https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml"><img src="https://github.com/Michaelhoang8/outage-intake-multicloud/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/AWS-SQS%20%7C%20IAM%20%7C%20KMS-ff9900" alt="AWS">
-  <img src="https://img.shields.io/badge/Azure-Service%20Bus%20%7C%20Key%20Vault-0078d4" alt="Azure">
-  <img src="https://img.shields.io/badge/Terraform-IaC-7b42bc?logo=terraform&logoColor=white" alt="Terraform">
-  <img src="https://img.shields.io/badge/Kubernetes-kind%20e2e-326ce5?logo=kubernetes&logoColor=white" alt="Kubernetes">
+  <img src="docs/media/gridwatch.webp" alt="A panel of switches, one for each part of Calgary. Switches trip and turn orange, then red, as people report the power being out" width="100%">
 </p>
 
-**When the power goes out, dozens of customers report it within minutes. Gridwatch collects those
-reports and automatically groups them into outages, so a dispatcher sees "one major outage downtown,
-7 reports" instead of 7 separate tickets.** It is built to run on either of the two biggest cloud
-platforms, Amazon Web Services (AWS) or Microsoft Azure.
+When the power goes out, dozens of people report it within minutes. Gridwatch works out which reports are about the same
+outage, so whoever's on shift sees "a big one downtown, 7 reports" instead of 7 separate tickets.
 
-<p align="center">
-  <img src="docs/media/dashboard-demo.webp" alt="Gridwatch dispatcher dashboard: Calgary area tiles light up and pulse as outage reports arrive" width="100%">
-</p>
+Each switch is one part of Calgary. It trips when someone there reports an outage, and gets redder as more come in. The
+recording is the real thing running on one computer with sample reports.
 
-<p align="center"><sub>
-The live dispatcher dashboard while sample reports arrive. Calgary area tiles light up amber, orange, then red
-as reports pile in; each report slides into the feed, shows "Sorting", and is added to an outage a moment later.
-Recorded from the real app running locally ·
-<a href="docs/media/dashboard-demo.mp4">MP4 version</a> · <a href="docs/media/dashboard.png">full-size screenshot</a>
-</sub></p>
+It can run on Amazon's cloud (AWS) or Microsoft's (Azure). It hasn't been on a paid account with either. Here's
+[what has been checked and what hasn't](docs/VERIFICATION.md).
 
 ## Keep the lights on
 
@@ -67,57 +54,31 @@ by the PyPSA contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4
 
 </details>
 
-## In plain English
+## What happens to a report
 
-1. **A customer reports an outage** from an app or website. The service saves every report safely,
-   even if part of the system fails at that moment, and ignores accidental double-submits.
-2. **Reports are sorted automatically.** Reports from the same postal area (the first three characters
-   of a postal code, like `T2P` for downtown Calgary) within 30 minutes of each other become one outage.
-3. **Dispatchers see the big picture** on a live dashboard: a map of Calgary areas that glows where the
-   power is out, how severe each outage is, and every report as it arrives.
-4. **If something goes wrong, someone is alerted.** Alarms and a step-by-step [runbook](docs/RUNBOOK.md)
-   tell the on-call person what to check.
-5. **Every report can be followed.** Click one on the dashboard and see how long each step took.
-6. **The whole cloud setup is written as code**, so it is rebuilt the same way every time instead of
-   being clicked together by hand.
+1. **Someone reports an outage** from an app or website. It's saved safely, even if part of the system is down at that
+   moment, and pressing the button twice doesn't count twice.
+2. **It gets sorted.** Reports from the same area (the first three characters of a postal code, like `T2P` for downtown)
+   within 30 minutes of each other become one outage.
+3. **It shows up on the board** a few hundredths of a second later.
+4. **If something breaks, someone's told**, with a [step-by-step guide](docs/RUNBOOK.md) for each alarm.
 
-It is tested automatically on GitHub's servers and against cloud emulators; it is not running on a
-paid AWS or Azure account. Details in [what has and has not been verified](docs/VERIFICATION.md).
-
-## Skills this project demonstrates
-
-| | |
-|---|---|
-| **Cloud platforms** | AWS and Azure, each with its own message queue, security identities, secret storage and alarms |
-| **Infrastructure as code** | Terraform for both clouds, checked and test-deployed automatically |
-| **Containers and Kubernetes** | Docker image and Kubernetes setup, deployed to a temporary Kubernetes cluster on every change |
-| **CI/CD** | GitHub Actions runs tests, security scans and a full deployment test on every push |
-| **Security** | Each component gets only the access it needs; no passwords or access keys stored in code |
-| **Monitoring and on-call** | OpenTelemetry tracing across every program, a service-level promise with tested alerts, Prometheus metrics, a Grafana dashboard and a runbook for every alert |
-| **Software engineering** | Python API, PostgreSQL, 54 automated tests |
-| **Front end** | Animated live dashboard in plain HTML, CSS and JavaScript (no frameworks), with a schematic area map drawn in SVG |
-
-## Proof it runs on Kubernetes
-
-Every push builds the containers, starts a Kubernetes cluster on GitHub's servers, deploys everything,
-sends test reports through it, and checks the results. Excerpt from a real run
-([all runs](https://github.com/Michaelhoang8/outage-intake-multicloud/actions)):
-
-<img src="docs/media/kubernetes-e2e-ci.png" alt="GitHub Actions log: Kubernetes deployment rolled out, smoke test and dead-letter test passed" width="720">
-
----
+The cloud setup is all written as code (Terraform for both clouds, Kubernetes for the rest), so it's rebuilt the same way
+every time. Every change starts a real Kubernetes cluster, puts everything on it, sends reports through and
+[checks the results](https://github.com/Michaelhoang8/outage-intake-multicloud/actions). Nobody's password or access key is in the code,
+and each program can only touch what it needs.
 
 ## Following one report, and making it 19 times faster
 
-Three separate programs handle each report, and they never talk to each other directly. When something is slow, which one is to blame? Click any report on the dashboard to find out:
+Three separate programs handle each report, and they never talk to each other directly. When something is slow, which one is to blame? Press on any report on the board to find out:
 
-<p align="center"><img src="docs/media/journey.png" alt="One report's journey: 471 milliseconds, of which 441 were spent waiting to be sent" width="80%"></p>
+<p align="center"><img src="docs/media/journey.webp" alt="One report took 26 thousandths of a second: received, saved, sent on, then matched to an outage, with some waiting in between" width="80%"></p>
 
 The answer was a surprise: **95% of the time, nobody was working.** The program that sends reports onward was asleep, checking for new ones once a second. Now the database wakes it the moment a report is saved. If that signal is ever missed, the old timer still catches it.
 
 | 60 reports sent at random moments | Before | After |
 | --- | ---: | ---: |
-| Typical time from arriving to being on the map | 593 ms | **31 ms** |
+| Typical time from arriving to being on the board | 593 ms | **31 ms** |
 | Slowest 1 in 20 | 997 ms | **42 ms** |
 
 Measured on one computer with a stand-in for the cloud queue, so real clouds will add network time to both columns.
@@ -138,10 +99,10 @@ Nobody runs `kubectl apply` to ship a release. A release is a Git commit, and th
 
 CI tests this for real on every run. It builds a throwaway Kubernetes cluster, runs a Git server inside it, and installs Argo CD, Argo Rollouts and Prometheus. Then it pushes three releases:
 
-<p align="center"><img src="docs/media/gitops-canary.png" alt="Chart of live traffic by release during the CI run: a broken v2 gets a slice of traffic, fails its check and disappears; a healthy v3 grows from 20% to 50% to 100%" width="100%"></p>
+<p align="center"><img src="docs/media/releases.webp" alt="Traffic by version during one run: a broken version gets a small slice, fails its check and disappears; a good one grows until it has everything" width="100%"></p>
 
 1. **v1 deploys from Git.** Argo CD picked up the commit within seconds.
-2. **v2 is broken on purpose: 30% of its requests fail.** It got 20% of the traffic. Prometheus measured a 34% error rate, and the rollout was aborted about 40 seconds after the commit. Only v1 kept serving, and the failed check was recorded. The fix was then a `git revert`, like any other change.
+2. **v2 is broken on purpose: 30% of its requests fail.** It got 20% of the traffic. Prometheus measured a 35% error rate, and the rollout was stopped 38 seconds after the commit. Only v1 kept serving, and the failed check was recorded. The fix was then a `git revert`, like any other change.
 3. **v3 is healthy.** It passed both checks and was promoted to 100% with no one touching the cluster.
 
 Where it lives:
@@ -149,7 +110,7 @@ Where it lives:
 - `deploy/gitops/`: the Argo CD Application and the in-cluster Git server.
 - `scripts/e2e-gitops.sh`: the test that proves all of the above.
 
-The chart is drawn from that run's own records by `scripts/render_gitops_timeline.py`.
+The chart is drawn from one run's own records by `scripts/render_gitops_timeline.py`.
 
 **Honest scope:**
 - The Git server runs inside the test cluster, so the test needs no outside service. A real setup would point Argo CD at GitHub.
@@ -221,7 +182,7 @@ This builds the images, deploys PostgreSQL, an SQS emulator, the migration job, 
 two workers, submits reports, waits for them to be grouped, and checks that a poison message reaches the
 dead-letter queue.
 
-**The dashboard with sample traffic**: after `scripts/e2e-kind.sh`, run
+**The board with sample reports**: after `scripts/e2e-kind.sh`, run
 `kubectl -n outage-local port-forward svc/outage-api 8080:80`, open http://localhost:8080 and run
 `python scripts/demo_traffic.py http://localhost:8080`.
 
@@ -267,7 +228,7 @@ against a real namespace. [docs/VERIFICATION.md](docs/VERIFICATION.md) lists exa
 | `GET` | `/incidents?status=open` | Incidents, newest activity first |
 | `GET` | `/reports?limit=20` | Most recent reports |
 | `GET` | `/stats` | Counts shown on the dashboard |
-| `GET` | `/` | Gridwatch dispatcher dashboard (static page that polls the endpoints above every 1.5 s) |
+| `GET` | `/` | The board (one page that polls the endpoints above every 1.5 s) |
 | `GET` | `/healthz`, `/readyz`, `/metrics` | Liveness, readiness (database check), Prometheus metrics |
 
 ```json
@@ -283,7 +244,7 @@ Only Alberta postal codes (`T`) are accepted; `reported_at` must carry a timezon
 
 ```
 src/outage/          api, relay, worker, queue adapters (SQS, Service Bus), SQL schema, dashboard page
-tests/               34 tests against real PostgreSQL; SQS tests via moto
+tests/               63 tests against real PostgreSQL; SQS tests via moto
 infra/aws/           Terraform: SQS + DLQ, IRSA roles, ECR, Secrets Manager, KMS, CloudWatch alarms, SNS
 infra/azure/         Terraform: Service Bus, managed identities + federation, ACR, Key Vault, Azure Monitor
 deploy/k8s/          Kustomize base + local (kind), aws (EKS) and azure (AKS) overlays
@@ -292,6 +253,7 @@ scripts/             kind e2e test, smoke test, demo traffic, overlay rendering,
 docs/                architecture, runbook, verification record, screenshots and recording
 ```
 
-## License
+## Licences
 
-MIT
+MIT for the code. The typefaces are Permanent Marker (Apache 2.0) and Barlow (SIL Open Font License); their licences sit
+beside the [font files](src/outage/fonts).

@@ -7,8 +7,8 @@ import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-
 from importlib import resources
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -140,6 +140,11 @@ def create_app(
     def dashboard():
         """Read-only dispatcher view. It only calls the GET endpoints below."""
         return resources.files("outage").joinpath("dashboard.html").read_text()
+
+    @app.get("/fonts/{name}", include_in_schema=False)
+    def font(name: Literal["marker.woff2", "medium.woff2", "bold.woff2"]):
+        data = resources.files("outage").joinpath("fonts", name).read_bytes()
+        return Response(data, media_type="font/woff2", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/reports")
     def recent(limit: int = Query(20, ge=1, le=100)):

@@ -1,0 +1,3 @@
+*.webp binary
+*.woff2 binary
+*OFL.txt -text -whitespace

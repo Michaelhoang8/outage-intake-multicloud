@@ -104,7 +104,10 @@ def test_readyz_reports_queue_failure(engine):
 
 def test_dashboard_recent_reports_and_stats(client, engine):
     page = client.get("/")
-    assert page.status_code == 200 and "Dispatcher view" in page.text
+    assert page.status_code == 200 and "What’s out" in page.text
+    for font in ("marker", "medium", "bold"):
+        assert client.get(f"/fonts/{font}.woff2").content[:4] == b"wOF2"
+    assert client.get("/fonts/other.woff2").status_code == 422
     assert "textContent" in page.text and "innerHTML" not in page.text  # user text is never parsed as HTML
     ids = [client.post("/reports", json=report(description=f"report {i}"),
                        headers={"Idempotency-Key": f"key-list-{i}"}).json()["id"] for i in range(3)]
