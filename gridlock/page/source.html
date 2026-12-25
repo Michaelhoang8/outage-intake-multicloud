@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keep the lights on</title>
+<style>
+@font-face{font-family:Board;src:url(data:font/woff2;base64,@@MEDIUM@@) format("woff2");font-weight:500}
+@font-face{font-family:Board;src:url(data:font/woff2;base64,@@BOLD@@) format("woff2");font-weight:700}
+:root{--panel:#d3dcd3;--tile:#c7d2c8;--seam:#bcc8be;--ink:#14231c;--red:#c8201a;--lamp:#ffd21f;--live:#17694c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--panel);color:var(--ink);font:500 1.12rem/1.5 Board,sans-serif}
+h1,h2{margin:0;font-weight:700;letter-spacing:-.025em;line-height:.95;text-wrap:balance}
+h1{font-size:clamp(3.4rem,6.3vw,6.4rem)}
+h2{font-size:clamp(2.2rem,4.6vw,3.9rem)}
+p{margin:.8rem 0;max-width:60ch;text-wrap:pretty}
+.desk{display:grid;grid-template-columns:minmax(330px,5fr) 8fr;gap:clamp(18px,3vw,48px);padding:clamp(18px,3vw,44px);max-width:1560px;margin:auto;align-items:start}
+.map{position:relative;border:10px solid #8fa096;background:var(--tile)}
+.map canvas{display:block;width:100%;height:min(1000px,calc(100vh - 90px));min-height:620px;cursor:crosshair;touch-action:manipulation}
+fieldset{border:0;padding:0;margin:20px 0 0;display:grid;grid-template-columns:1fr 1fr}
+legend{font-weight:700;padding:0 0 6px}
+fieldset label{position:relative;display:flex;align-items:center;justify-content:center;text-align:center;min-height:58px;padding:8px 12px;font-weight:700;line-height:1.15;border:2px solid var(--ink);cursor:pointer}
+fieldset label+label{border-left:0}
+fieldset input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;width:100%;height:100%}
+fieldset label:has(:checked){background:var(--ink);color:#fff}
+fieldset label:has(:focus-visible),:focus-visible{outline:4px solid #0b62d6;outline-offset:2px}
+.note{font-size:1.04rem;margin:.5rem 0 0}
+.count{display:flex;align-items:end;gap:14px;margin-top:26px}
+.count span{display:flex;gap:4px}
+.count b{background:#101613;color:#fff;font-size:clamp(3rem,5vw,4.6rem);line-height:1;padding:.12em .16em;min-width:.86em;text-align:center;font-variant-numeric:tabular-nums}
+.count b.dot{background:none;color:var(--ink);padding:.12em 0;min-width:0}
+.count em{font-style:normal;font-weight:700;font-size:1.25rem;line-height:1.15;padding-bottom:4px}
+#say{min-height:6em;font-size:1.2rem;margin-top:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+button{font:700 1.08rem/1.15 Board,sans-serif;min-height:52px;padding:10px 18px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.go{background:var(--red);border-color:var(--red);color:#fff}
+button:hover{background:var(--ink);border-color:var(--ink);color:#fff}
+button:disabled{opacity:.4;pointer-events:none}
+.key{position:absolute;left:14px;top:12px;display:grid;gap:3px;font-size:1rem;font-weight:700}
+.key i{display:inline-block;width:34px;height:5px;margin-right:9px;vertical-align:middle}
+main{max-width:1560px;margin:auto;padding:0 clamp(18px,3vw,44px) 40px}
+section{padding-top:clamp(40px,6vw,80px)}
+#storms{display:block;width:100%;height:640px;margin-top:18px}
+.bill{display:grid;grid-template-columns:1fr 1fr;gap:18px clamp(20px,5vw,70px);margin-top:20px}
+.bill strong{font-size:clamp(2.6rem,5.4vw,4.6rem);line-height:1;letter-spacing:-.03em;display:block}
+.fuel{display:grid;gap:7px;margin-top:22px;max-width:1100px}
+.fuel div{display:grid;grid-template-columns:8.6rem 1fr;gap:14px;align-items:center;font-weight:700}
+.fuel span{display:grid;gap:2px}
+.fuel i{display:flex;align-items:center;height:21px;font-style:normal;white-space:nowrap}
+.fuel i:before{content:"";height:100%;width:var(--w);background:var(--c);margin-right:8px;flex:none}
+footer{max-width:1560px;margin:auto;padding:26px clamp(18px,3vw,44px) 60px;font-size:1.02rem}
+a{color:inherit}
+@media(max-width:900px){.desk{grid-template-columns:1fr}.map canvas{height:auto;aspect-ratio:3/4;min-height:0}.bill{grid-template-columns:1fr}.fuel div{grid-template-columns:6.8rem 1fr}#say{min-height:0}.key{position:static;padding:10px 12px;grid-template-columns:1fr 1fr;background:var(--tile);font-size:1rem}#storms{height:520px}}
+</style>
+<div class="desk">
+<div>
+<h1>Keep the lights on</h1>
+<p>This is Germany’s high-voltage grid on a winter evening. Click it to break something and watch where the power goes instead.</p>
+<fieldset><legend>How is the grid being run?</legend>
+<label><input type="radio" name="mode" value="safe" checked>Room to spare</label><label><input type="radio" name="mode" value="tight">Right to the limit</label></fieldset>
+<p class="note" id="modenote"></p>
+<fieldset><legend>What goes wrong?</legend>
+<label><input type="radio" name="tool" value="storm" checked>A storm, 60 km wide</label><label><input type="radio" name="tool" value="line">One broken line</label></fieldset>
+<div class="count"><span id="count"></span><em>gigawatts<br>cut off</em></div>
+<p id="say" aria-live="polite"></p>
+<div class="row"><button class="go" id="worst">Show me the worst case</button><button id="fix">Repair everything</button></div>
+</div>
+<div class="map"><canvas id="map" role="img" aria-label="Map of Germany's high-voltage lines, coloured by how full each one is"></canvas>
+<div class="key"><span><i style="background:#17694c"></i>Under 70% full</span><span><i style="background:#d58a00"></i>70 to 100%</span><span><i style="background:#c8201a"></i>Over its limit</span><span><i style="background:repeating-linear-gradient(90deg,#14231c 0 6px,transparent 6px 11px)"></i>Out of service</span></div></div>
+</div>
+<main>
+<section aria-labelledby="b"><h2 id="b">Same storm, two different nights</h2>
+<p id="stormtext"></p><canvas id="storms" role="img"></canvas></section>
+<section aria-labelledby="c"><h2 id="c">Spare room isn’t free</h2>
+<p id="billtext"></p><div class="bill" id="bill"></div><div class="fuel" id="fuel"></div></section>
+</main>
+<footer><p>The grid is the <a href="https://github.com/PyPSA/PyPSA/tree/master/examples/networks/scigrid-de">SciGRID-DE example</a> from PyPSA (CC BY 4.0), drawn from OpenStreetMap and set on 1 January 2011. Line limits, demand and running costs are its estimates, not the grid operators’ own figures. A line switches itself off once it’s 20% over its limit. The model follows how power spreads across lines and leaves out voltage, timing, help from neighbouring countries and people in control rooms stepping in, so treat it as a way to understand blackouts and not to predict one.</p></footer>
+<script type="module">
+const D=@@DATA@@,T=@@TESTS@@;
+@@CODE@@
+</script>
+</html>

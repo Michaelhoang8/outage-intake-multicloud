@@ -26,6 +26,47 @@ Recorded from the real app running locally ·
 <a href="docs/media/dashboard-demo.mp4">MP4 version</a> · <a href="docs/media/dashboard.png">full-size screenshot</a>
 </sub></p>
 
+## Keep the lights on
+
+Most big blackouts don't start big. One line fails, its power squeezes onto the lines next to it, and those fail
+too. This page puts you in charge of breaking Germany's real high-voltage grid to see when that happens.
+
+<p align="center">
+  <img src="docs/media/gridlock.webp" alt="A storm near Hamburg breaks 20 power lines and the failure spreads across Germany in waves" width="100%">
+</p>
+
+- **The same storm can be a nuisance or a disaster.** I sent 585 storms at the grid on the same winter evening. With
+  lines kept at 70% or less, the worst cut off 8.6 GW. With lines run right to the limit, 33 of the storms cut off more
+  than 10 GW, and the worst took out 20.4 GW, a third of the country's demand.
+- **One broken line is usually fine.** It set off more failures for 19 of 852 lines with room to spare, and 60 without.
+- **That spare room costs money.** It adds 35% to the day's running costs, because dearer power stations have to run.
+
+Open [`gridlock/index.html`](gridlock/index.html) in a browser. It is one file and works offline.
+
+<details>
+<summary>How it works and where it falls short</summary>
+
+- `gridlock/dispatch.py` picks the cheapest power stations for each hour of the day that keep every line within its
+  allowance, using [PyPSA](https://github.com/PyPSA/PyPSA). The page looks at 5 p.m., the busiest hour.
+- When lines fail, the page works out the new flow on all 852 lines and 96 transformers (a DC power flow). Anything over
+  120% of its limit switches off, and it repeats until nothing else trips. If part of the grid is cut off, its supply
+  and demand are scaled to match.
+- The flows match PyPSA's own within half a megawatt. The page's JavaScript and a separate Python version agree on
+  the power lost and the number of lines that trip.
+- Line limits, demand and costs are estimates in the source data. Three lines are widened, as PyPSA's own example does,
+  because the towns behind them could not be served otherwise.
+- It leaves out voltage, timing, imports from other countries, and operators stepping in. Real grids also plan around
+  the loss of any one line directly, which the 70% rule only roughly copies. Use it to understand blackouts, not to
+  predict one.
+- Rebuild the page with `python -m gridlock.build`.
+
+Grid data: the [SciGRID-DE example network](https://github.com/PyPSA/PyPSA/tree/master/examples/networks/scigrid-de)
+by the PyPSA contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), drawn from
+[OpenStreetMap](https://www.openstreetmap.org/copyright). Station output was worked out from it here. Typeface: Barlow
+(SIL Open Font License).
+
+</details>
+
 ## In plain English
 
 1. **A customer reports an outage** from an app or website. The service saves every report safely,
